@@ -57,7 +57,7 @@ NEIGHBOURHOODS = [
 # --- Fire sources (NASA FIRMS) ---------------------------------------------
 # *_SP = quality-controlled archive (history, lags ~2-3 months)
 # *_NRT = near-real-time (within ~3 h of overpass)
-FIRMS_ARCHIVE_SOURCES = ["VIIRS_SNPP_SP", "VIIRS_NOAA20_SP", "MODIS_SP"]
+FIRMS_ARCHIVE_SOURCES = ["VIIRS_SNPP_SP", "VIIRS_NOAA20_SP", "VIIRS_NOAA21_SP", "MODIS_SP"]
 FIRMS_NRT_SOURCES = ["VIIRS_SNPP_NRT", "VIIRS_NOAA20_NRT", "VIIRS_NOAA21_NRT", "MODIS_NRT"]
 HISTORY_START = "2015-01-01"
 
@@ -68,6 +68,10 @@ HOT_B12_MIN = 0.30
 HOT_RATIO = 1.5
 DNBR_BURN = 0.10           # drop in burn ratio (NBR) that counts as a new scar
 
+# --- Heavy-smoke days (estimate, see smoke_days.py) --------------------------
+HEAVY_PASSES = 2           # seen burning on at least this many separate overpasses
+HEAVY_FRP_MW = 5.0         # and at least this peak fire radiative power
+
 # --- Smoke model assumptions -----------------------------------------------
 # PM2.5 emission factor for open burning of mixed municipal waste (g per kg
 # burned). Published values span roughly 5-10 g/kg; 9.8 is a common
@@ -77,6 +81,10 @@ PM25_EF_G_PER_KG = 9.8
 BURN_RATES = {"smoulder": 150, "surface": 600, "major": 2500}
 SOURCE_HEIGHT_M = 8        # effective release height of a dump fire
 SOURCE_RADIUS_M = 120      # burning area treated as a spread source
+
+# --- Population (WorldPop 100 m) --------------------------------------------
+POP_YEAR = 2026
+POP_HALF_M = 10_000        # half-width of the area counted around the site
 
 # US EPA PM2.5 AQI breakpoints (ug/m3, 2024 revision). The plume model gives
 # 1-hour concentrations; comparing them with these 24-hour bands is a rough

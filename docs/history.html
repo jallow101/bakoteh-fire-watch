@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fire history · Bakoteh Fire Watch</title>
+<meta name="description" content="Twelve years of satellite-detected fires at the Bakoteh dumpsite by year, month and length of dry spell, with data to download.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css?v=3">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site"><a class="name" href="index.html">Bakoteh Fire Watch</a><nav aria-label="Pages"><a href="index.html">Live map</a><a href="history.html" aria-current=page>Fire history</a><a href="evidence.html">Satellite evidence</a><a href="review.html">Review days</a><a href="methods.html">Data and methods</a></nav></header>
+<main class="page" id="main">
+  <h1>Fire history at the Bakoteh dumpsite</h1>
+  <p class="lede" id="lede"></p>
+  <div class="facts" id="facts"></div>
+
+  <section><h2>Fire days by month and year</h2>
+    <p class="mute">Each square is one month. Darker means more days on which a satellite detected fire at the dumpsite.</p>
+    <figure class="chart"><div class="scroll"><svg id="heat" role="img" aria-label="Fire days for each month and year"></svg></div>
+      <figcaption>The number of satellites has grown: Suomi NPP and MODIS for the whole period, NOAA-20 from April 2018, NOAA-21 from March 2023. More satellites catch more fires, and they kept detecting fires elsewhere in the area during the quiet years from mid-2022 to late 2026. Small or short fires at the dumpsite could still have been missed.</figcaption></figure></section>
+
+  <section><h2>Time of year</h2>
+    <p class="mute">Average number of fire days in each calendar month, <span id="seasyears"></span>.</p>
+    <figure class="chart"><svg id="season" role="img" aria-label="Average fire days by calendar month"></svg><figcaption>Blue line marks the usual rainy season, June to October.</figcaption></figure></section>
+
+  <section><h2>Fire days and dry spells</h2>
+    <p class="mute">Share of days with a detected fire, grouped by how long it had been since at least 1 mm of rain.</p>
+    <figure class="chart"><svg id="dry" role="img" aria-label="Share of fire days by days since rain"></svg><figcaption id="drycap"></figcaption></figure></section>
+
+  <section><h2>Fires reported by people</h2>
+    <p class="mute">Independent reports, used to check what the satellites see.</p>
+    <div class="scroll"><table><thead><tr><th>Date</th><th>Source</th><th>What was reported</th><th>Seen by satellite?</th></tr></thead><tbody id="known"></tbody></table></div></section>
+
+  <section><h2>Use the data</h2><p>All tables behind these charts can be downloaded as CSV, with a description of the main columns. <a href="methods.html#download">Download the data</a></p></section>
+</main>
+<footer class="foot"><div>
+  <p>Fire detections: NASA FIRMS. Images: Copernicus Sentinel-2 and NASA GIBS. Weather: Open-Meteo. Population: WorldPop. <a href="methods.html#sources">Sources and licences</a></p>
+  <p id="gen"></p>
+</div></footer>
+<script src="site.js?v=3"></script>
+<script src="data.js"></script>
+<script>document.getElementById("gen").textContent = (window.BAKOTEH || {}).generated ? "Data updated " + BAKOTEH.generated : "";</script>
+<script>
+{
+const D = window.BAKOTEH || {}, $ = id => document.getElementById(id), {esc, date, n, fit} = Site;
+const M = D.monthly || [], SD = (D.smoke_days || []).filter(d => d.passes), MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const years = [...new Set(M.map(m => m.m.slice(0, 4)))], get = Object.fromEntries(M.map(m => [m.m, m.days]));
+const total = M.reduce((a, m) => a + m.days, 0);
+if (!M.length) $("lede").textContent = "No fire history yet. Run the pipeline first.";
+else {
+  const perYear = years.map(y => [y, M.filter(m => m.m.startsWith(y)).reduce((a, m) => a + m.days, 0)]), worst = perYear.reduce((a, b) => b[1] > a[1] ? b : a);
+  $("lede").textContent = `Every day since ${date(D.history_start)} on which a NASA satellite detected fire within ${n(D.match_radius_m)} metres of the centre of the dumpsite.`;
+  $("facts").innerHTML = [[n(total), "fire days detected"], [worst[0], `year with the most fire days (${worst[1]})`], [n(SD.filter(d => d.heavy).length), "days with heavy smoke likely (estimate)"], [date(D.last_fire, {day: "numeric", month: "short", year: "numeric"}), "most recent fire day"]].map(([a, b]) => `<div><b>${a}</b><span>${b}</span></div>`).join("");
+  const RAMP = ["#edf1f2", "#f6cdbb", "#eb9c7c", "#d9673f", "#b23a17", "#701f0b"], STEP = [0, 1, 2, 3, 4, 6];
+  const col = v => RAMP[STEP.filter(s => v >= s).length - 1];
+  fit($("heat").parentElement, W0 => { const W = Math.max(W0, 560), L = 44, R = 44, c = (W - L - R) / 12, h = 26, H = 22 + years.length * h + 34, s = $("heat");
+    s.style.width = W + "px"; s.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    s.innerHTML = MON.map((m, i) => `<text x="${L + i * c + c / 2}" y="12" text-anchor="middle">${m}</text>`).join("") + `<text x="${W}" y="12" text-anchor="end">Total</text>` +
+      years.map((y, j) => `<text x="0" y="${22 + j * h + 17}">${y}</text>` + MON.map((m, i) => { const v = get[y + "-" + String(i + 1).padStart(2, "0")]; if (v == null) return "";
+        return `<g data-tip="${m} ${y}: ${v} fire day${v === 1 ? "" : "s"}"><rect x="${L + i * c + 1}" y="${22 + j * h + 1}" width="${c - 2}" height="${h - 2}" fill="${col(v)}"/>${v ? `<text x="${L + i * c + c / 2}" y="${22 + j * h + 18}" text-anchor="middle" style="fill:${v >= 4 ? "#fff" : "#14252d"}">${v}</text>` : ""}</g>`; }).join("") +
+        `<text x="${W}" y="${22 + j * h + 17}" text-anchor="end" style="fill:#14252d;font-weight:600">${perYear[j][1]}</text>`).join("") +
+      STEP.map((v, k) => `<rect x="${L + k * 62}" y="${H - 14}" width="14" height="14" fill="${RAMP[k]}"/><text x="${L + k * 62 + 19}" y="${H - 2}">${v === 0 ? "0" : STEP[k + 1] ? (STEP[k + 1] - 1 > v ? v + "–" + (STEP[k + 1] - 1) : v) : v + "+"}</text>`).join(""); });
+  const bars = (svg, rows, lab, extra = () => "") => fit(svg.parentElement, W => { const H = 220, top = 22, base = H - 40, b = W / rows.length, mx = Math.max(...rows.map(r => r.v), 1e-9);
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.style.height = H + "px";
+    svg.innerHTML = extra(W, b, base) + `<line x1="0" x2="${W}" y1="${base}" y2="${base}" stroke="#14252d"/>` + rows.map((r, i) => { const h = r.v / mx * (base - top), w = Math.min(b - 8, 84), x = i * b + (b - w) / 2;
+      return `<g data-tip="${esc(r.tip)}"><rect x="${i * b}" y="0" width="${b}" height="${base}" fill="transparent"/><rect x="${x}" y="${base - h}" width="${w}" height="${h}" fill="#c93f1d"/><text x="${i * b + b / 2}" y="${base - h - 6}" text-anchor="middle" style="fill:#14252d;font-weight:600">${lab(r.v)}</text><text x="${i * b + b / 2}" y="${base + 17}" text-anchor="middle">${esc(r.k)}</text></g>`; }).join(""); });
+  const now = D.generated.slice(0, 7), full = M.filter(m => m.m < now);          // whole months only
+  $("seasyears").textContent = years[0] + " to " + years[years.length - 1];
+  bars($("season"), MON.map((k, i) => { const v = full.filter(m => +m.m.slice(5) === i + 1), a = v.reduce((s, m) => s + m.days, 0) / Math.max(1, v.length); return {k, v: a, tip: `${k}: ${a.toFixed(1)} fire days on average, over ${v.length} years`}; }), v => v.toFixed(1),
+    (W, b, base) => `<line x1="${5 * b + 4}" x2="${10 * b - 4}" y1="${base + 26}" y2="${base + 26}" stroke="#1f6aa5" stroke-width="4"/>`);
+  const dry = D.dry_spell || [], allD = dry.reduce((a, r) => a + r.days, 0), allF = dry.reduce((a, r) => a + r.fire, 0);
+  bars($("dry"), dry.map(r => ({k: r.label, v: r.days ? r.fire / r.days * 100 : 0, tip: `${r.label} days since rain: fire on ${r.fire} of ${r.days} days`})), v => v.toFixed(1) + "%");
+  $("drycap").textContent = `Days since rain. Over the whole record a fire was detected on ${allF} of ${n(allD)} days (${(allF / allD * 100).toFixed(1)}%). This shows an association, not a cause: long dry spells also go with season, wind and how the site is worked.`;
+}
+const near = d => (D.smoke_days || []).filter(s => s.passes && Math.abs(new Date(s.date) - new Date(d)) <= 864e5).map(s => s.date);
+$("known").innerHTML = (D.known_fires || []).map(k => { const hit = near(k.date);
+  return `<tr><td style="white-space:nowrap">${date(k.date)}${k.date_basis === "inferred" ? '<br><span class="small mute">worked out from the report</span>' : ""}</td><td>${k.url ? `<a href="${esc(k.url)}">${esc(k.source)}</a>` : esc(k.source)}</td><td>${esc(k.note)}</td><td><b>${hit.includes(k.date) ? "Yes" : hit.length ? "A day either side" : "No"}</b></td></tr>`; }).join("");
+}
+</script>
+</body>
+</html>

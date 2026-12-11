@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
 import pandas as pd
 
 from .config import (BURN_RATES, DATA, NEIGHBOURHOODS, PM25_BANDS, PM25_EF_G_PER_KG, SITE,
@@ -74,6 +75,32 @@ def concentration(dx_east: float, dy_north: float, wind_from_deg: float, wind10:
         return q_ug_s * cross / (math.sqrt(2 * math.pi) * u * sy * L)
     vert = math.exp(-(z - h) ** 2 / (2 * sz * sz)) + math.exp(-(z + h) ** 2 / (2 * sz * sz))
     return q_ug_s * cross * vert / (2 * math.pi * u * sy * sz)
+
+
+def concentration_grid(dx, dy, wind_from_deg: float, wind10: float, cls: str, q_ug_s: float,
+                       h: float = SOURCE_HEIGHT_M, r0: float = SOURCE_RADIUS_M, z: float = 1.5):
+    """concentration() for numpy arrays of offsets. Keep the two identical."""
+    to = math.radians((wind_from_deg + 180) % 360)
+    ux, uy = math.sin(to), math.cos(to)
+    x = dx * ux + dy * uy + r0
+    out = np.zeros(len(x))
+    on = x > 1
+    x, y = x[on], (-dx * uy + dy * ux)[on]
+    u = max(wind10 * (h / 10) ** WIND_EXP[cls], 0.8)
+    if cls in "AB":
+        sy, sz = 0.32 * x / np.sqrt(1 + 0.0004 * x), 0.24 * x * np.sqrt(1 + 0.001 * x)
+    elif cls == "C":
+        sy, sz = 0.22 * x / np.sqrt(1 + 0.0004 * x), 0.20 * x
+    elif cls == "D":
+        sy, sz = 0.16 * x / np.sqrt(1 + 0.0004 * x), 0.14 * x / np.sqrt(1 + 0.0003 * x)
+    else:
+        sy, sz = 0.11 * x / np.sqrt(1 + 0.0004 * x), 0.08 * x / np.sqrt(1 + 0.0015 * x)
+    sy, sz, L = np.hypot(sy, r0 / 2.15), np.hypot(sz, 2.0), MIXING_M[cls]
+    cross = np.exp(-y * y / (2 * sy * sy))
+    vert = np.exp(-(z - h) ** 2 / (2 * sz * sz)) + np.exp(-(z + h) ** 2 / (2 * sz * sz))
+    out[on] = np.where(sz > 0.8 * L, q_ug_s * cross / (math.sqrt(2 * math.pi) * u * sy * L),
+                       q_ug_s * cross * vert / (2 * math.pi * u * sy * sz))
+    return out
 
 
 def band(c: float) -> str:

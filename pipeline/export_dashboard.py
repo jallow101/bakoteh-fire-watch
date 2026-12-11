@@ -7,17 +7,63 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import shutil
 from datetime import datetime, timezone
 
 import pandas as pd
 
-from .config import (BURN_RATES, DATA, DOCS, NEIGHBOURHOODS, PM25_BANDS, PM25_EF_G_PER_KG,
+from .config import (BURN_RATES, DATA, DOCS, HEAVY_FRP_MW, HEAVY_PASSES, HISTORY_START, HOT_B12_MIN,
+                     HOT_RATIO, NEIGHBOURHOODS, POP_YEAR, PM25_BANDS, PM25_EF_G_PER_KG,
                      SITE, SITE_MATCH_RADIUS_M, SOURCE_HEIGHT_M, SOURCE_RADIUS_M)
 
 
 def _read(name, **kw):
     p = DATA / name
     return pd.read_csv(p, **kw) if p.exists() else pd.DataFrame()
+
+
+# Files offered on docs/methods.html: (file, one row per, column descriptions)
+DOWNLOADS = [
+    ("fires.csv", "satellite detection in the area", {
+        "acq_date, acq_time": "date and GMT time (HHMM)", "latitude, longitude": "centre of the detection",
+        "satellite, source": "satellite and FIRMS product", "frp": "fire radiative power, MW",
+        "confidence": "low, nominal or high", "dist_m, at_site": "distance to the dumpsite, and whether it counts as a dumpsite fire"}),
+    ("evidence_register.csv", "fire day", {
+        "tier": "evidence grade A to D (N: reported by people only)", "detections, max_frp": "number and strongest fire power, MW",
+        "before_date, after_date": "dates of the Sentinel-2 images", "hot_px": "burning 20 m pixels in the after image",
+        "dnbr": "fall in burn ratio between the two images"}),
+    ("smoke_days.csv", "fire day", {
+        "passes": "separate satellite passes that saw fire", "heavy": "heavy smoke likely (estimate)",
+        "people_peak, people_peak_hour": "residents above 35 ug/m3 in the worst hour, and which hour (modelled)",
+        "people_median": "the same for the middle hour of the day", "downwind": "hours and peak PM2.5 by neighbourhood (modelled)"}),
+    ("people_forecast.csv", "forecast hour", {
+        "smoulder, surface, major": "residents above 35 ug/m3 if the dump burned at that rate (modelled)"}),
+    ("risk_forecast.csv", "forecast day", {"p": "chance that a satellite detects a fire", "drivers": "main weather reasons"}),
+    ("known_fires.csv", "fire reported by people", {"date_basis": "stated in the report, or worked out from it", "source, url, note": "where it was reported"}),
+    ("validation.csv", "reviewed day", {"fire, smoke": "reviewer's answer: yes, no or unsure", "note": "reviewer's note"}),
+]
+DRY_BINS = [(0, 0, "0"), (1, 3, "1-3"), (4, 7, "4-7"), (8, 14, "8-14"), (15, 30, "15-30"),
+            (31, 60, "31-60"), (61, 120, "61-120"), (121, 999, "over 120")]
+
+
+def dry_spell() -> list[dict]:
+    """Fire days by days since rain, counted up to the evening before."""
+    t = _read("daily_table.csv")
+    if not len(t):
+        return []
+    dsr = t["days_since_rain"].shift(1)
+    return [{"label": lab.replace("-", "\u2013"), "days": int(k.sum()), "fire": int(t.loc[k, "fire"].sum())}
+            for lo, hi, lab in DRY_BINS for k in [dsr.between(lo, hi)]]
+
+
+def downloads() -> list[dict]:
+    out = []
+    (DOCS / "data").mkdir(exist_ok=True)
+    for name, per, cols in DOWNLOADS:
+        if (DATA / name).exists():
+            shutil.copyfile(DATA / name, DOCS / "data" / name)
+            out.append({"file": name, "per": per, "cols": list(cols.items()), "rows": len(_read(name))})
+    return out
 
 
 def main():
@@ -39,7 +85,7 @@ def main():
         site = fires[fires["at_site"].astype(bool)].copy()
         site["m"] = site["acq_date"].dt.strftime("%Y-%m")
         days = site.groupby("m")["acq_date"].nunique()
-        rng = pd.period_range(fires["acq_date"].min(), fires["acq_date"].max(), freq="M").astype(str)
+        rng = pd.period_range(HISTORY_START, pd.Timestamp.now(), freq="M").astype(str)
         monthly = [{"m": m, "days": int(days.get(m, 0))} for m in rng]
 
     site_points = []
@@ -55,7 +101,22 @@ def main():
         for r in ev.to_dict("records"):
             if r.get("after_bounds"):
                 r["after_bounds"] = json.loads(r["after_bounds"])
+            if r.get("hot_px") is not None:
+                r["hot_px"] = int(r["hot_px"])          # CSV gaps turn counts into floats
+            if r.get("max_frp") is not None:
+                r["max_frp"] = round(float(r["max_frp"]), 1)
             evidence.append(r)
+
+    smoke = _read("smoke_days.csv")
+    if len(smoke):
+        smoke["downwind"] = smoke["downwind"].map(json.loads)
+    known = _read("known_fires.csv").fillna("")
+    # Reviews downloaded from docs/review.html and saved as data/validation.csv
+    reviews = _read("validation.csv", dtype=str).fillna("")
+
+    last_fire = None
+    if len(fires) and fires["at_site"].astype(bool).any():
+        last_fire = fires.loc[fires["at_site"].astype(bool), "acq_date"].max().strftime("%Y-%m-%d")
 
     risk = _read("risk_forecast.csv")
     if len(risk):
@@ -81,6 +142,11 @@ def main():
                   "bands": [[t if t != float("inf") else 1e9, n] for t, n in PM25_BANDS]},
         "fires": recent,
         "monthly": monthly,
+        "history_start": HISTORY_START, "last_fire": last_fire,
+        "dry_spell": dry_spell(),
+        "downloads": [] if args.sample else downloads(),
+        "rules": {"hot_b12": HOT_B12_MIN, "hot_ratio": HOT_RATIO, "pop_year": POP_YEAR,
+                  "heavy_passes": HEAVY_PASSES, "heavy_frp": HEAVY_FRP_MW},
         "risk": risk.to_dict("records") if len(risk) else [],
         "model": json.loads(metrics_p.read_text()) if metrics_p.exists() else None,
         "burn_scar": json.loads(scar_p.read_text()) if scar_p.exists() else None,
@@ -88,6 +154,10 @@ def main():
         "hourly": hourly,
         "site_points": site_points,
         "evidence": evidence,
+        "heavy_rule": {"passes": HEAVY_PASSES, "frp": HEAVY_FRP_MW},
+        "smoke_days": smoke.to_dict("records"),
+        "known_fires": known.to_dict("records"),
+        "reviews": reviews.to_dict("records"),
     }
     DOCS.mkdir(exist_ok=True)
     (DOCS / "data.js").write_text("window.BAKOTEH = " + json.dumps(bundle, default=str) + ";\n")

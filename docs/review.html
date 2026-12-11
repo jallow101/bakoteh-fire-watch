@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review days · Bakoteh Fire Watch</title>
+<meta name="description" content="Check the satellite images for each fire day and say whether the dumpsite was really burning and whether smoke was heavy.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css?v=3">
+<style>
+.tag{border:1px solid var(--mute);border-radius:2px;padding:1px 8px;font-size:14px;font-weight:600}.tag.heavy{background:var(--smoke);border-color:var(--smoke);color:#fff}.tag.miss{background:var(--fire);border-color:var(--fire);color:#fff}
+.known{margin:0 0 14px;padding-left:20px;max-width:85ch}
+.ask{display:grid;grid-template-columns:1fr 1fr;gap:14px 24px;background:var(--wash);padding:14px 16px}
+fieldset{border:0;padding:0;margin:0;display:flex;gap:6px;flex-wrap:wrap}legend{font-weight:600;padding:0 0 6px}
+.ask label{grid-column:1/-1;font-weight:600}.ask input{display:block;width:100%;font-weight:400;margin-top:4px}
+@media(max-width:700px){.ask{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site"><a class="name" href="index.html">Bakoteh Fire Watch</a><nav aria-label="Pages"><a href="index.html">Live map</a><a href="history.html">Fire history</a><a href="evidence.html">Satellite evidence</a><a href="review.html" aria-current=page>Review days</a><a href="methods.html">Data and methods</a></nav></header>
+<main class="page" id="main">
+  <h1>Review fire and heavy-smoke days</h1>
+  <p class="lede" id="sub"></p>
+  <div class="note" style="margin-top:16px"><p id="how"></p></div>
+  <div class="facts" id="sum"></div>
+  <div class="tools sticky" style="margin-top:20px">
+    <select id="fs" aria-label="Which days"><option value="">All days</option><option value="heavy">Heavy smoke likely</option><option value="todo">Not reviewed yet</option><option value="known">Reported by people</option><option value="yes">Confirmed fires</option><option value="no">Marked not a fire</option></select>
+    <select id="fy" aria-label="Year"></select>
+    <span class="mute" id="count" style="margin-right:auto"></span><button id="add">Add a missed fire</button><button id="dl">Download reviews</button>
+  </div>
+  <form id="addform" class="note" hidden style="margin:16px 0"><h3>Add a fire the satellites missed</h3>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:10px;align-items:end"><label>Date<br><input type="date" id="adate" required></label>
+    <label style="flex:1 1 240px">What you saw, and how you know the date<br><input id="anote" style="width:100%" required></label><button>Add</button></div></form>
+  <div id="cards" style="margin-top:20px"></div>
+  <button id="more" hidden>Show more days</button>
+</main>
+<footer class="foot"><div>
+  <p>Fire detections: NASA FIRMS. Images: Copernicus Sentinel-2 and NASA GIBS. Weather: Open-Meteo. Population: WorldPop. <a href="methods.html#sources">Sources and licences</a></p>
+  <p id="gen"></p>
+</div></footer>
+<script src="site.js?v=3"></script>
+<script src="data.js"></script>
+<script>document.getElementById("gen").textContent = (window.BAKOTEH || {}).generated ? "Data updated " + BAKOTEH.generated : "";</script>
+<script>
+{
+const D = window.BAKOTEH || {}, $ = id => document.getElementById(id), KEY = "bakoteh-reviews";
+const {esc} = Site, fmt = d => Site.date(d, {weekday: "long", day: "numeric", month: "long", year: "numeric"});
+const index = a => Object.fromEntries((a || []).map(r => [r.date, r]));
+const ev = index(D.evidence), smoke = index(D.smoke_days), known = index(D.known_fires), saved = index(D.reviews);
+let mine = {}; try { mine = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) {}
+const review = d => ({fire: "", smoke: "", note: "", ...saved[d], ...mine[d]});
+const days = () => [...new Set([...Object.keys(ev), ...Object.keys(smoke), ...Object.keys(known), ...Object.keys(saved), ...Object.keys(mine)])].sort().reverse();
+const detected = d => (ev[d] ? ev[d].detections : (smoke[d] || {}).passes || 0) > 0;
+let shown = 15;
+
+function save(d, patch) {
+  mine[d] = {...review(d), ...patch, date: d};
+  try { localStorage.setItem(KEY, JSON.stringify(mine)); } catch (e) { $("count").textContent = "This browser is blocking storage: download your reviews before you leave."; }
+  summary();
+}
+function summary() {
+  const all = days(), sat = all.filter(detected), n = (f, l = all) => l.filter(d => review(d).fire === f).length;
+  const ok = n("yes", sat), bad = n("no", sat), missed = all.filter(d => !detected(d) && review(d).fire !== "no").length;
+  $("sum").innerHTML = [["fire days seen by satellite", sat.length], ["heavy smoke likely", sat.filter(d => (smoke[d] || {}).heavy).length],
+    ["reviewed", all.filter(d => review(d).fire).length + " / " + all.length],
+    ["confirmed real, of satellite days reviewed", ok + bad ? Math.round(ok / (ok + bad) * 100) + "%" : "–"], ["reported but missed by satellite", missed]]
+    .map(([k, v]) => `<div><b>${v}</b><span>${k}</span></div>`).join("");
+}
+const choice = (d, q, label, r) => `<fieldset data-day="${d}" data-q="${q}"><legend>${label}</legend>${[["yes", "Yes"], ["no", "No"], ["unsure", "Not sure"]].map(([v, t]) => `<button type="button" data-v="${v}" aria-pressed="${r[q] === v}">${t}</button>`).join("")}</fieldset>`;
+function card(d) {
+  const e = ev[d] || {}, s = smoke[d] || {}, k = known[d], r = review(d), w = s.downwind || [], facts = [];
+  if (detected(d)) facts.push(`Seen on ${esc(s.passes ?? "?")} satellite pass${s.passes === 1 ? "" : "es"} at ${esc(Site.times(e.times))} GMT. Peak fire power ${esc(s.max_frp ?? e.max_frp)} MW.`);
+  if (e.evidence) facts.push(esc(e.evidence) + ".");
+  facts.push(w.length ? "If smoke was heavy, the wind would have taken it to: " + w.slice(0, 3).map(p => `${esc(p.name)} (${p.hours} h)`).join(", ") + "." : "The wind would have kept smoke off the listed neighbourhoods most of the day.");
+  if (s.people_peak) facts.push(`Up to ${Site.people(s.people_peak)} people could have been in unhealthy smoke at one time (modelled).`);
+  if (k) facts.push(`Reported by ${k.url ? `<a href="${esc(k.url)}" target="_blank" rel="noopener">${esc(k.source)}</a>` : esc(k.source)}: ${esc(k.note)}${k.date_basis === "inferred" ? " (date worked out, please check)" : ""}`);
+  return `<article class="day"><header><h2>${fmt(d)}</h2>${s.heavy ? '<span class="tag heavy">Heavy smoke likely</span>' : ""}${k ? '<span class="tag">Reported by people</span>' : ""}${detected(d) ? "" : '<span class="tag miss">Not seen by satellite</span>'}</header>
+    ${Site.images({...e, date: d})}
+    <ul class="known">${facts.map(f => `<li>${f}</li>`).join("")}</ul>
+    <div class="ask">${choice(d, "fire", "Was the dumpsite on fire this day?", r)}${choice(d, "smoke", "Was there heavy smoke?", r)}
+    <label>Notes<input data-note="${d}" value="${esc(r.note)}" placeholder="What you remember, when it started, who was affected"></label></div></article>`;
+}
+function render() {
+  const f = $("fs").value, y = $("fy").value;
+  const list = days().filter(d => (!y || d.startsWith(y)) && (!f || (f === "heavy" ? (smoke[d] || {}).heavy : f === "todo" ? !review(d).fire : f === "known" ? known[d] : review(d).fire === f)));
+  $("count").textContent = `${list.length} day${list.length === 1 ? "" : "s"}`;
+  $("cards").innerHTML = list.slice(0, shown).map(card).join("") || '<p class="mute">No days match these filters.</p>';
+  $("more").hidden = list.length <= shown;
+}
+const h = D.heavy_rule || {passes: 2, frp: 5};
+$("sub").textContent = days().length ? "Look at the images for each day, then say whether the dumpsite was really burning and whether the smoke was heavy. Your answers show how far the satellite detections can be trusted." : "No fire days yet. Run the pipeline first.";
+$("how").textContent = `“Heavy smoke likely” is an estimate: a fire seen on ${h.passes} or more satellite passes with at least ${h.frp} MW of fire power. Satellites measure heat, not smoke, and the before and after photos can be days apart from the fire. Answers are kept in this browser only: use “Download reviews” to save or send them.`;
+$("fy").innerHTML = '<option value="">All years</option>' + [...new Set(days().map(d => d.slice(0, 4)))].map(y => `<option>${y}</option>`).join("");
+for (const id of ["fs", "fy"]) $(id).addEventListener("change", () => { shown = 15; render(); });
+$("more").addEventListener("click", () => { shown += 15; render(); });
+$("cards").addEventListener("click", x => {
+  const b = x.target.closest("[data-v]");
+  if (b) { const g = b.parentElement, v = b.getAttribute("aria-pressed") === "true" ? "" : b.dataset.v;
+    g.querySelectorAll("button").forEach(o => o.setAttribute("aria-pressed", o.dataset.v === v)); save(g.dataset.day, {[g.dataset.q]: v}); }
+});
+$("cards").addEventListener("change", x => { if (x.target.dataset.note) save(x.target.dataset.note, {note: x.target.value}); });
+$("add").addEventListener("click", () => { $("addform").hidden = !$("addform").hidden; if (!$("addform").hidden) $("adate").focus(); });
+$("addform").addEventListener("submit", x => { x.preventDefault(); const d = $("adate").value;
+  save(d, {fire: "yes", note: $("anote").value}); $("addform").reset(); $("addform").hidden = true; $("fs").value = ""; $("fy").value = d.slice(0, 4);
+  if (!$("fy").value) { $("fy").add(new Option(d.slice(0, 4))); $("fy").value = d.slice(0, 4); } shown = 999; render(); });
+$("dl").addEventListener("click", () => {
+  const q = v => { v = String(v ?? ""); if (/^[=+\-@]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
+  const rows = days().map(d => ({date: d, ...review(d)})).filter(r => r.fire || r.smoke || r.note);
+  const csv = "date,fire,smoke,note\n" + rows.map(r => [r.date, r.fire, r.smoke, r.note].map(q).join(",")).join("\n") + "\n";
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], {type: "text/csv"})); a.download = "validation.csv"; a.click(); URL.revokeObjectURL(a.href); });
+summary(); render();
+}
+</script>
+</body>
+</html>

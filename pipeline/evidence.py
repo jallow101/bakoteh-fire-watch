@@ -14,6 +14,7 @@ For each day FIRMS detected fire at the site this builds an evidence record:
         B  new burn scar between the before and after passes (dNBR >= 0.10)
         C  FIRMS only, strong (>=2 detections or a high-confidence one)
         D  FIRMS only, single low/nominal detection
+        N  reported on the ground (data/known_fires.csv), nothing seen by satellite
 
     python -m pipeline.evidence                 # all fire days
     python -m pipeline.evidence --since 2024-01-01
@@ -274,6 +275,8 @@ def tier(n, conf_high, after, before) -> tuple[str, str]:
     dnbr = dnbr_of(before, after)
     if dnbr is not None and dnbr >= DNBR_BURN:
         return "B", f"New burn scar (dNBR {dnbr:.2f})"
+    if n == 0:
+        return "N", "Reported on the ground, no satellite detection"
     if n >= 2 or conf_high:
         return "C", f"{n} satellite fire detections" + (" incl. high confidence" if conf_high else "")
     return "D", "Single satellite detection"
@@ -293,7 +296,11 @@ def main():
         site = site[site["acq_date"] >= args.since]
     if args.until:
         site = site[site["acq_date"] <= args.until]
-    days = sorted(site["acq_date"].unique(), reverse=True)
+    days = set(site["acq_date"])
+    if (DATA / "known_fires.csv").exists():            # reported fires, even if FIRMS missed them
+        days |= {d for d in pd.read_csv(DATA / "known_fires.csv")["date"]
+                 if (not args.since or d >= args.since) and (not args.until or d <= args.until)}
+    days = sorted(days, reverse=True)
     if args.max_days:
         days = days[: args.max_days]
     if not days:
@@ -340,8 +347,17 @@ def main():
         dpts = site[site["acq_date"] == day]
         allpts = fires[fires["acq_date"] == day]
         t, why = tier(len(dpts), (dpts["confidence"].astype(str) == "high").any(), after, before)
+        if t != "A":                                       # flames on a nearby day: context, not proof for this day
+            near = []
+            if before and (before.get("hot_px") or 0) >= 2:
+                near.append(f"{(D - date.fromisoformat(before['date'])).days} days before")
+            if after and (after.get("hot_px") or 0) >= 2:
+                near.append(f"{after['date_gap']} days after")
+            if near:
+                why += f"; Sentinel-2 saw flames {' and '.join(near)}"
+                why = why.replace(" 1 days", " 1 day")
         return {
-            "date": day, "detections": len(dpts), "max_frp": dpts["frp"].max(),
+            "date": day, "detections": len(dpts), "max_frp": dpts["frp"].max() if len(dpts) else None,
             "times": " ".join(sorted(set(dpts["acq_time"].astype(str)))),
             "satellites": " ".join(sorted(set(dpts["satellite"].astype(str)))),
             "tier": t, "evidence": why,

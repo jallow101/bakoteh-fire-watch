@@ -24,6 +24,9 @@ Sentinel-2 (NBR burn scars) ────────┘                         
 | Smoke plume and exposure | `pipeline/plume.py`, `docs/plume.js` | `data/exposure_forecast.csv`, live map overlay |
 | Burn scars and hot pixels (Sentinel-2) | `pipeline/burn_scars.py` | `data/s2_timeseries.csv`, `data/burn_scar_latest.geojson` |
 | Fire-day evidence (Sentinel-2 + NASA daily images, grades) | `pipeline/evidence.py` | `docs/evidence/`, `data/evidence_register.csv` |
+| People in the smoke (WorldPop 100 m) | `pipeline/population.py` | `data/people_forecast.csv`, `docs/population.js` |
+| Likely heavy-smoke days, with who was downwind | `pipeline/smoke_days.py` | `data/smoke_days.csv` |
+| Plots for checking the data | `pipeline/sanity_check.py` | `reports/*.png` (needs `pip install matplotlib`) |
 | Dashboard bundle | `pipeline/export_dashboard.py` | `docs/data.js` |
 
 ## Satellite evidence for every fire day
@@ -48,13 +51,26 @@ of images. To start small: `python -m pipeline.evidence --since 2025-01-01`.
 Sentinel-2 passes every ~5 days around 11:30, so most fires are graded on the
 after-image, not caught in the act.
 
+## Pages
+
+| Page | For |
+|---|---|
+| `index.html` | Live map: smoke by hour, next 72 hours, where it burns, people affected |
+| `history.html` | Fire days by month, season and dry spell, with reported fires |
+| `evidence.html` | Images and measurements for every fire day, printable |
+| `review.html` | Confirm or reject each day. "Download reviews" gives `validation.csv`: save it in `data/` and re-run `python -m pipeline.export_dashboard` to share the answers |
+| `methods.html` | Downloads, methods, limits, sources |
+
+Fires reported by people go in `data/known_fires.csv`, one row per date. They are
+shown next to the satellite record, including the ones satellites missed.
+
 ## Map zones
 
 The dashboard has three overlay modes on the satellite map:
-- **Smoke this hour**: PM2.5 plume coloured by EPA band (green → maroon).
-- **72-hour zones**: hours each spot would spend above 35 µg/m³ if the dump
+- **Smoke by hour**: PM2.5 plume coloured by EPA band (green → maroon).
+- **Next 72 hours**: hours each spot would spend above 35 µg/m³ if the dump
   burned through the forecast (yellow 1–2 h, orange 3–6 h, red 7–12 h, purple 13 h+).
-- **Burn hotspots**: where in and around the site fires are detected most often.
+- **Where it burns**: where in and around the site fires are detected most often.
 
 Click a fire day in "Fire days: satellite evidence" (or a fire dot → "Show
 satellite evidence") to fly to it and lay that day's Sentinel-2 photo or SWIR
@@ -68,7 +84,6 @@ pip install -r requirements.txt -r requirements-geo.txt
 # 1. Try it with synthetic data (no keys)
 python -m pipeline.run_all --sample
 python -m http.server -d docs 8000      # open http://localhost:8000
-# delete docs/evidence/sample once you have real data
 
 # 2. Real data: get a free FIRMS key at https://firms.modaps.eosdis.nasa.gov/api/map_key/
 # put your key in .env (see .env.example), it is loaded automatically
@@ -76,13 +91,13 @@ python -m pipeline.run_all --history --scars --evidence   # first run, 2015 onwa
 python -m pipeline.run_all --scars --evidence             # daily after that
 ```
 
-## First thing to do: fix the coordinates
+## Still to do: fix the neighbourhood positions
 
-The site centre and neighbourhood points in `pipeline/config.py` are
-approximate. Open the dashboard, press **Move site & places**, drag the
-orange marker onto the dumpsite in the satellite image and each label onto
-its neighbourhood, press **Copy coordinates**, and paste the result into
-`config.py`. Then re-run the pipeline.
+The site centre is measured from the November 2026 burn scar. The neighbourhood
+points in `pipeline/config.py` are still approximate. Open the dashboard, then
+**Map layers > Correct the map positions > Move site and places**, drag each
+label onto its neighbourhood, press **Copy coordinates**, and paste the
+`NEIGHBOURHOODS` list into `config.py`. Then re-run the pipeline.
 
 ## Run it every day for free (GitHub Actions + Pages)
 
@@ -115,7 +130,5 @@ its neighbourhood, press **Copy coordinates**, and paste the result into
   to catch fires between VIIRS passes.
 - Landsat 8/9 thermal band for surface temperature hot spots inside the
   waste mass (subsurface smouldering).
-- Population exposure: multiply the plume by WorldPop 100 m grids to get
-  "people in unhealthy air" per fire.
 - SMS/WhatsApp alert to KMC and residents when risk > threshold and the
   forecast wind points at the SOS Village.

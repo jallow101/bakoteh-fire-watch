@@ -9,7 +9,7 @@
 import argparse
 import sys
 
-from . import export_dashboard, fetch_fires, fetch_weather, make_sample_data, plume, risk_model
+from . import export_dashboard, fetch_fires, fetch_weather, make_sample_data, plume, population, risk_model, smoke_days
 
 
 def _run(mod, *argv):
@@ -46,6 +46,9 @@ def main():
         _run(evidence, *([] if a.history else ["--since", _recent()]))
     _run(risk_model)
     _run(plume)
+    if not a.sample:
+        _run(population)
+        _run(smoke_days)
     _run(export_dashboard, *(["--sample"] if a.sample else []))
 
 

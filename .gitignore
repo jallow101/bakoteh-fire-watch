@@ -8,3 +8,4 @@ data/risk_model.joblib
 run_log.txt
 docs/evidence/sample/
 data/s2_chips/
+data/worldpop/

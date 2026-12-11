@@ -1,0 +1,8 @@
+date,p,drivers,wind_from,wind_max,rh_min,tmax,rain
+2026-12-11,0.043,"['very dry air (RH 22%)', 'Harmattan wind']",35.0,5.3,22,31.1,0.0
+2026-12-12,0.02,"['very dry air (RH 26%)', 'Harmattan wind']",56.0,5.5,26,27.3,0.4
+2026-12-13,0.043,"['very dry air (RH 22%)', 'Harmattan wind']",32.0,5.0,22,29.4,0.0
+2026-12-14,0.026,"['very dry air (RH 18%)', 'Harmattan wind']",37.0,5.4,18,31.4,0.0
+2026-12-15,0.063,"['very dry air (RH 17%)', 'Harmattan wind']",50.0,4.6,17,32.5,0.0
+2026-12-16,0.063,"['very dry air (RH 17%)', 'Harmattan wind']",52.0,4.8,17,33.3,0.0
+2026-12-17,0.063,"['very dry air (RH 19%)', 'Harmattan wind']",50.0,4.8,19,30.6,0.0
