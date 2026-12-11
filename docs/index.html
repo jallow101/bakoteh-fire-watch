@@ -43,6 +43,7 @@ textarea{width:100%;height:120px;font:12px/1.4 ui-monospace,monospace;padding:8p
 .leaflet-container a{color:var(--teal)}.leaflet-popup-content{font-size:14px}
 .place{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;background:#fff;color:var(--ink);font:600 13px "Source Sans 3",sans-serif;padding:2px 7px;border-radius:2px;box-shadow:0 1px 3px rgba(0,0,0,.45)}.place.s{border-left:4px solid var(--smoke)}
 @media(max-width:900px){html,body{height:auto}body{display:block}.app{display:block}#map{height:58vh}.panel{border-left:0}}
+.firekey{margin-top:6px;padding-top:6px;border-top:1px solid #d5dcdf}.legend.map-nofires .firekey{display:none}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;border:1px solid #fff;box-shadow:0 0 0 1px #8a979d;margin:0 8px 0 2px}
 </style>
 </head>
 <body>
@@ -161,12 +162,10 @@ legend.addTo(map);
 setTimeout(() => zmode === "now" && plumeLegend(), 0);
 
 // fires
-const lastDate = D.fires && D.fires.length ? new Date(D.fires[D.fires.length - 1].date) : new Date();
-(D.fires || []).forEach(f => {
-  const age = (lastDate - new Date(f.date)) / 864e5;
-  const col = age <= 7 ? "#ff2d2d" : age <= 30 ? "#ff9d2b" : "#ffe14d";
-  L.circleMarker([f.lat, f.lon], {radius: 3 + Math.min(5, (f.frp || 1) / 3), color: "#000", weight: 1, fillColor: col, fillOpacity: .9})
-    .bindPopup(`<b>${esc(f.date)} ${esc(f.time)} UTC</b><br>Satellite ${esc(f.sat)} · FRP ${esc(f.frp)} MW<br>Confidence ${esc(f.conf)}${f.site ? `<br><b>At the dumpsite</b><br><a href="#" data-evd="${esc(f.date)}" >Show the images</a>` : ""}`)
+const DUMP_FIRE = {color: "#fff", weight: 1.5, fillColor: "#ff2d2d", fillOpacity: .9}, OTHER_FIRE = {color: "#fff", weight: 1.5, fillColor: "#5b6b73", fillOpacity: .55};
+[...(D.fires || [])].sort((a, b) => a.site - b.site).forEach(f => {      // dumpsite fires on top
+  L.circleMarker([f.lat, f.lon], {radius: 3 + Math.min(5, (f.frp || 1) / 3), ...(f.site ? DUMP_FIRE : OTHER_FIRE)})
+    .bindPopup(`<b>${esc(f.date)} ${esc(f.time)} UTC</b><br>Satellite ${esc(f.sat)} · FRP ${esc(f.frp)} MW<br>Confidence ${esc(f.conf)}${f.site ? `<br><b>At the dumpsite</b><br><a href="#" data-evd="${esc(f.date)}" >Show the images</a><br><span class="small">A satellite fire pixel is 375 m to 1 km wide, so the circle can sit outside the dump.</span>` : "<br><b>Not counted as a dumpsite fire</b> (over 750 m away)"}`)
     .addTo(layers.fires);
 });
 if (D.burn_scar) L.geoJSON(D.burn_scar, {style: {color: "#ffb000", weight: 1, fillColor: "#ff5a00", fillOpacity: .45}})
@@ -266,7 +265,8 @@ function drawHot() {
 }
 function setLegend(title, items) {
   if (!legendEl) return;
-  legendEl.innerHTML = `<b>${esc(title)}</b><br>` + items.map(([c, t]) => `<span class="chip" style="background:${c}"></span>${esc(t)}`).join("<br>");
+  legendEl.innerHTML = `<b>${esc(title)}</b><br>` + items.map(([c, t]) => `<span class="chip" style="background:${c}"></span>${esc(t)}`).join("<br>") +
+    (evSel ? "" : `<div class="firekey"><b>Fires seen by satellite, last 12 months</b><br><span class="dot" style="background:#ff2d2d"></span>at the dumpsite<br><span class="dot" style="background:#8f9ba1"></span>elsewhere</div>`);
 }
 const plumeLegend = () => setLegend("PM2.5 µg/m³ from smoke", BANDS.map((b, i) => [COLORS[i], (b[0] >= 1e8 ? "225+" : "≤" + b[0]) + (innerWidth < 600 ? "" : " " + b[1])]));
 let zmode = "now";
@@ -420,6 +420,7 @@ function placeImg(e) {
 function setLayer(name, on) {
   on ? layers[name].addTo(map) : map.removeLayer(layers[name]);
   document.querySelector(`[data-l=${name}]`).setAttribute("aria-pressed", on);
+  if (name === "fires" && legendEl) legendEl.classList.toggle("map-nofires", !on);
 }
 function evClose() {          // back to the live map
   if (!evSel) return;
