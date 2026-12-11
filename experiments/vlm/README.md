@@ -9,7 +9,7 @@ Each was asked three yes/no questions (smoke? active fire? hidden by cloud?).
 
 | Question | Method | Found | False alarms | AUC (0.5 = guessing) |
 |---|---|---|---|---|
-| Flames | model, close crop | 12 of 12 | 178 of 178 | 0.75 |
+| Flames | model, close crop | 12 of 12 | 178 of 178 | 0.74 |
 | Flames | model, wide crop | 12 of 12 | 178 of 178 | 0.79 |
 | Flames | current rule, 2+ pixels | 10 of 12 | 0 of 178 | 1.00 |
 | Smoke | model, close crop | 1 of 6 | 1 of 183 | 0.61 |
