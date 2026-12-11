@@ -7,7 +7,7 @@ flags very bright shortwave-infrared pixels that indicate active flames at
 the moment of the overpass (~11:30 local).
 
 NBR also falls when grass dries out or waste is moved, so ground only counts as
-burnt if it is inside the dump, forms a patch of MIN_PATCH_PX pixels or more, and
+burnt if it is inside the fence, forms a patch of MIN_PATCH_PX pixels or more, and
 a satellite detected fire at the site between the two images.
 
 Uses Microsoft Planetary Computer's free STAC catalogue (no account needed).
@@ -33,7 +33,8 @@ from rasterio.warp import Resampling, reproject
 from rasterio.windows import from_bounds
 
 from .config import DATA, DNBR_BURN, SITE
-from .evidence import CORE_M, hot_mask
+from .evidence import hot_mask
+from .fence import mask as fence_mask
 
 CATALOG = "https://planetarycomputer.microsoft.com/api/stac/v1"
 HALF = 700                      # analysis box half-width around the site, metres
@@ -81,11 +82,9 @@ def scene_stats(item):
     return nbr, hot, clear.mean(), tr, crs
 
 
-def burned_mask(dn, tr):
-    """Solid patches of burnt ground inside the dump."""
-    n, m = dn.shape
-    yy, xx = np.mgrid[:n, :m]
-    core = (xx + .5 - m / 2) ** 2 + (yy + .5 - n / 2) ** 2 <= (CORE_M / abs(tr.a)) ** 2
+def burned_mask(dn, tr, crs):
+    """Solid patches of burnt ground inside the fence."""
+    core = fence_mask(tr.c, tr.f, abs(tr.a), dn.shape, crs)
     return sieve(((dn > DNBR_BURN) & core).astype("uint8"), MIN_PATCH_PX).astype(bool) & core
 
 
@@ -122,7 +121,7 @@ def main():
              "clear_frac": round(float(clear_frac), 2),
              "nbr_mean": round(float(np.nanmean(nbr)), 4), "hot_pixels": int(hot.sum())}
         if prev is not None and prev.shape == nbr.shape:
-            burned = burned_mask(prev - nbr, tr)
+            burned = burned_mask(prev - nbr, tr, crs)
             r["fire_between"] = any(prev_day <= d <= r["date"] for d in fire_days)
             r["burned_ha"] = round(float(burned.sum()) * 0.04, 2) if r["fire_between"] else 0.0  # 20 m pixel = 0.04 ha
             if r["burned_ha"]:

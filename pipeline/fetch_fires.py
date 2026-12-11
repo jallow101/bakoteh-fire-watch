@@ -23,7 +23,8 @@ import pandas as pd
 import requests
 
 from .config import (DATA, FIRMS_ARCHIVE_SOURCES, FIRMS_BBOX, FIRMS_NRT_SOURCES,
-                     HISTORY_START, SITE, SITE_MATCH_RADIUS_M)
+                     HISTORY_START, SITE, SITE_MATCH_M)
+from .fence import edge_distance_m
 
 API = "https://firms.modaps.eosdis.nasa.gov/api/area/csv/{key}/{src}/{bbox}/{days}/{day}"
 AVAILABILITY = "https://firms.modaps.eosdis.nasa.gov/api/data_availability/csv/{key}/ALL"
@@ -103,10 +104,12 @@ def availability(key: str) -> dict[str, tuple[date, date]]:
 
 
 def tag_site(df: pd.DataFrame) -> pd.DataFrame:
-    """Distance to the dumpsite in config.py, and whether that counts as a hit."""
+    """Distance to the dumpsite (centre and fence), and whether that counts as a hit."""
     df["dist_m"] = [haversine_m(SITE["lat"], SITE["lon"], a, b)
                     for a, b in zip(df["latitude"], df["longitude"])]
-    df["at_site"] = df["dist_m"] <= SITE_MATCH_RADIUS_M
+    df["fence_m"] = [round(edge_distance_m(a, b)) if d < 5000 else round(d)
+                     for a, b, d in zip(df["latitude"], df["longitude"], df["dist_m"])]
+    df["at_site"] = df["fence_m"] <= SITE_MATCH_M
     return df
 
 
@@ -121,7 +124,7 @@ def normalise(df: pd.DataFrame) -> pd.DataFrame:
     df["acq_time"] = df["acq_time"].astype(int).map(lambda t: f"{t:04d}")
     df = tag_site(df)
     keep = ["latitude", "longitude", "acq_date", "acq_time", "satellite", "source",
-            "brightness", "frp", "confidence", "daynight", "dist_m", "at_site"]
+            "brightness", "frp", "confidence", "daynight", "dist_m", "fence_m", "at_site"]
     return df[[c for c in keep if c in df.columns]]
 
 
@@ -177,7 +180,7 @@ def merge_save(new: pd.DataFrame) -> pd.DataFrame:
     allf["_sp"] = allf["source"].astype(str).str.endswith("_SP")
     allf = (allf.sort_values("_sp", ascending=False).drop_duplicates("_k")
                 .drop(columns=["_k", "_sp"]).sort_values(["acq_date", "acq_time"]))
-    allf = tag_site(allf)      # saved rows too: the site may have moved in config.py
+    allf = tag_site(allf)      # saved rows too: the site may have changed in site.json
     allf.to_csv(OUT, index=False)
     return allf
 

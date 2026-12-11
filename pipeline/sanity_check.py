@@ -13,7 +13,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from .config import DATA, HISTORY_START, ROOT, SITE, SITE_MATCH_RADIUS_M
+from .config import DATA, FENCE, HISTORY_START, ROOT, SITE, SITE_MATCH_M
 from .export_dashboard import dry_spell
 
 OUT = ROOT / "reports"
@@ -47,7 +47,7 @@ def main():
     ax.text(pd.Timestamp("2018-05-10"), ax.get_ylim()[1], "NOAA-20 added", fontsize=8.5, color=MUTE, va="top")
     ax.set(title=f"Fire days at the dumpsite per month ({len(days)} in total)", ylabel="Days with a detection")
     ax.yaxis.get_major_locator().set_params(integer=True)
-    save(fig, "1_monthly_fire_days.png", "A fire day has at least one FIRMS detection within 750 m of the site centre.")
+    save(fig, "1_monthly_fire_days.png", f"A fire day has at least one FIRMS detection within {SITE_MATCH_M} m of the fence.")
 
     # 2. map of every detection
     k = math.cos(math.radians(SITE["lat"]))
@@ -56,31 +56,34 @@ def main():
     for a, r, s in ((ax[0], None, 10), (ax[1], 2.0, 26)):
         a.scatter(x[~f.at_site], y[~f.at_site], s=s, c=OTHER, alpha=.6, lw=0, label="Elsewhere")
         a.scatter(x[f.at_site], y[f.at_site], s=s, c=FIRE, alpha=.6, lw=0, label="Counted as dumpsite")
-        a.add_patch(plt.Circle((0, 0), SITE_MATCH_RADIUS_M / 1000, fill=False, color=TEAL, lw=1.5))
+        edge = np.array([((lo - SITE["lon"]) * 111.32 * k, (la - SITE["lat"]) * 111.32) for la, lo in FENCE])
+        a.fill(*edge.T, fill=False, color=INK, lw=1.2)
         a.set_aspect("equal")
         a.set(xlabel="km east of the dumpsite", ylabel="km north" if r is None else "")
         if r:
             a.set(xlim=(-r, r), ylim=(-r, r), title="Within 2 km")
-            a.add_patch(plt.Circle((0, 0), math.sqrt(SITE["area_ha"] * 1e4 / math.pi) / 1000, fill=False, color=INK, lw=1, ls="--"))
     ax[0].set_title("All FIRMS detections since 2015")
     ax[0].legend(frameon=False, fontsize=8.5, loc="lower right")
-    save(fig, "2_detection_map.png", "Solid ring: 750 m matching radius. Dashed ring: reported size of the dumpsite. "
+    save(fig, "2_detection_map.png", f"Black line: the fence. A detection counts if its centre is within {SITE_MATCH_M} m of it. "
          "The tight cluster about 10.5 km away is a fixed heat source, not the dump.")
 
     # 3. distance distribution
     edges = np.arange(0, 3001, 125)
-    h_site, _ = np.histogram(f["dist_m"], edges)
-    dens = h_site / (math.pi * (edges[1:] ** 2 - edges[:-1] ** 2) / 1e6)
+    h_site, _ = np.histogram(f["fence_m"], edges)
+    per = sum(math.dist(p, q) for p, q in zip(edge, np.roll(edge, -1, 0))) * 1000       # fence length, m
+    ring_km2 = (per * 125 + math.pi * (edges[1:] ** 2 - edges[:-1] ** 2)) / 1e6           # area of each band around it
+    ring_km2[0] += SITE["area_ha"] / 100
+    dens = h_site / ring_km2
     fig, ax = plt.subplots(1, 2, figsize=(10, 3.8))
     ax[0].hist(f["dist_m"] / 1000, np.arange(0, 12.1, .25), color=OTHER)
     ax[0].hist(site["dist_m"] / 1000, np.arange(0, 12.1, .25), color=FIRE)
     ax[0].set(title="Distance from the site centre", xlabel="km", ylabel="Detections")
-    ax[1].bar(edges[:-1], dens, width=115, align="edge", color=[FIRE if e < SITE_MATCH_RADIUS_M else OTHER for e in edges[:-1]])
-    ax[1].axvline(SITE_MATCH_RADIUS_M, color=TEAL, lw=1.5)
-    ax[1].text(SITE_MATCH_RADIUS_M + 40, dens.max(), "750 m", color=TEAL, va="top")
-    ax[1].set(title="Detections per square km", xlabel="Metres from the site centre")
+    ax[1].bar(edges[:-1], dens, width=115, align="edge", color=[FIRE if e + 60 < SITE_MATCH_M else OTHER for e in edges[:-1]])
+    ax[1].axvline(SITE_MATCH_M, color=TEAL, lw=1.5)
+    ax[1].text(SITE_MATCH_M + 40, dens.max(), f"{SITE_MATCH_M} m", color=TEAL, va="top")
+    ax[1].set(title="Detections per square km", xlabel="Metres outside the fence (first bar includes the dump)")
     ring = f[f["dist_m"].between(1000, 3000)]
-    expect = len(ring) / (math.pi * 8) * math.pi * (SITE_MATCH_RADIUS_M / 1000) ** 2
+    expect = len(ring) / (math.pi * 8) * (SITE["area_ha"] / 100 + per * SITE_MATCH_M / 1e6 + math.pi * (SITE_MATCH_M / 1000) ** 2)
     save(fig, "3_distance_distribution.png",
          f"Red: counted as dumpsite. From the 1 to 3 km ring, about {expect:.0f} of the {len(site)} would be unrelated fires by chance.")
 

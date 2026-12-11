@@ -63,6 +63,7 @@ def fires(w: pd.DataFrame) -> pd.DataFrame:
     from .fetch_fires import haversine_m
     f["dist_m"] = [haversine_m(SITE["lat"], SITE["lon"], a, b) for a, b in zip(f.latitude, f.longitude)]
     f["at_site"] = f["dist_m"] <= 750
+    f["fence_m"] = f["dist_m"]
     return f.sort_values(["acq_date", "acq_time"])
 
 

@@ -17,7 +17,7 @@ Sentinel-2 (NBR burn scars) ────────┘                         
 
 | Part | File | Output |
 |---|---|---|
-| Fire detections | `pipeline/fetch_fires.py` | `data/fires.csv`, each tagged `at_site` (within 750 m) |
+| Fire detections | `pipeline/fetch_fires.py` | `data/fires.csv`, each tagged `at_site` (inside the fence or within 400 m of it) |
 | Weather history + 7-day forecast | `pipeline/fetch_weather.py` | `data/weather_hourly.csv`, `data/forecast_hourly.csv` |
 | Features (dryness, RH, heat, wind, Harmattan, fire memory) | `pipeline/features.py` | one row per day |
 | Burn-risk model (gradient boosting, calibrated, time-split test) | `pipeline/risk_model.py` | `data/risk_forecast.csv`, `data/risk_metrics.json` |
@@ -40,6 +40,7 @@ and saves, for each one:
 | After | Sentinel-2 true colour, first clear pass within 6 days | the site after |
 | SWIR | Sentinel-2 bands 12-8A-4 of the after pass | flames in yellow, fresh burn scar dark |
 | Daily | NASA VIIRS/MODIS true colour on the fire day (250 m, ~33 km wide) | the smoke plume, with FIRMS pixels boxed in red |
+| Night heat | NASA VIIRS thermal band (375 m), clear nights with a night detection | how much warmer the dump was than land nearby |
 
 Each day gets a grade: **A** flames seen by Sentinel-2, **B** new burn scar
 (dNBR ≥ 0.10), **C** strong FIRMS detection, **D** single detection. The register
@@ -60,6 +61,7 @@ after-image, not caught in the act.
 | `evidence.html` | Images and measurements for every fire day, printable |
 | `review.html` | Confirm or reject each day. "Download reviews" gives `validation.csv`: save it in `data/` and re-run `python -m pipeline.export_dashboard` to share the answers |
 | `methods.html` | Downloads, methods, limits, sources |
+| `settings.html` | Move the fence and neighbourhoods, change thresholds and smoke assumptions |
 
 Fires reported by people go in `data/known_fires.csv`, one row per date. They are
 shown next to the satellite record, including the ones satellites missed.
@@ -70,10 +72,9 @@ The dashboard has three overlay modes on the satellite map:
 - **Smoke by hour**: PM2.5 plume coloured by EPA band (green → maroon).
 - **Next 72 hours**: hours each spot would spend above 35 µg/m³ if the dump
   burned through the forecast (yellow 1–2 h, orange 3–6 h, red 7–12 h, purple 13 h+).
-- **Where it burns**: where in and around the site fires are detected most often.
+- **Where it burns**: the 20 m squares inside the fence where Sentinel-2 saw flames, by number of dates.
 
-Click a fire day in "Fire days: satellite evidence" (or a fire dot → "Show
-satellite evidence") to fly to it and lay that day's Sentinel-2 photo or SWIR
+Click a fire day in "Past fire days" (or a fire dot → "Show the images") to fly to it and lay that day's Sentinel-2 photo or SWIR
 image onto the map.
 
 ## Quick start
@@ -91,20 +92,20 @@ python -m pipeline.run_all --history --scars --evidence   # first run, 2015 onwa
 python -m pipeline.run_all --scars --evidence             # daily after that
 ```
 
-## Still to do: fix the neighbourhood positions
+## Changing the settings
 
-The site centre is measured from the November 2026 burn scar. The neighbourhood
-points in `pipeline/config.py` are still approximate. Open the dashboard, then
-**Map layers > Correct the map positions > Move site and places**, drag each
-label onto its neighbourhood, press **Copy coordinates**, and paste the
-`NEIGHBOURHOODS` list into `config.py`. Then re-run the pipeline.
+Everything people adjust is in `data/site.json`: the fence, the neighbourhoods,
+how close to the fence a detection must be to count, the image thresholds and
+the smoke assumptions. Use the **Settings** page to change it on a map, preview
+the result, then save the file on GitHub. Saving starts a run that reworks every
+fire day. The neighbourhood points are still approximate and need correcting there.
 
 ## Run it every day for free (GitHub Actions + Pages)
 
 1. Push this folder to a GitHub repo.
 2. Settings → Secrets → Actions → add `FIRMS_MAP_KEY`.
 3. Settings → Pages → deploy from branch, folder `/docs`.
-4. `.github/workflows/daily.yml` runs at 06:17 GMT, commits new data, and the page updates.
+4. `.github/workflows/daily.yml` runs at 06:17 GMT and whenever `data/site.json` changes, commits new data, and the page updates.
 
 ## How to read the outputs, and their limits
 

@@ -2,8 +2,9 @@ import sys,glob,os,json,random
 import numpy as np
 from PIL import Image,ImageDraw
 sys.path.insert(0,'.')
-from pipeline.evidence import hot_mask, CORE_M, _stretch
-from pipeline.config import SITE
+from pipeline.evidence import hot_mask, _stretch
+CORE_M = 260      # circle used when this test was run, before the fence was drawn
+SITE = {'lat': 13.43910, 'lon': -16.69721}      # site centre at the time of the test
 from pyproj import Transformer
 out=sys.argv[1]; H=80
 sx,sy=Transformer.from_crs(4326,32628,always_xy=True).transform(SITE['lon'],SITE['lat'])

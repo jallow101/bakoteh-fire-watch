@@ -8,11 +8,11 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="site.css?v=3">
+<link rel="stylesheet" href="site.css?v=4">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="site"><a class="name" href="index.html">Bakoteh Fire Watch</a><nav aria-label="Pages"><a href="index.html">Live map</a><a href="history.html" aria-current=page>Fire history</a><a href="evidence.html">Satellite evidence</a><a href="review.html">Review days</a><a href="methods.html">Data and methods</a></nav></header>
+<header class="site"><a class="name" href="index.html">Bakoteh Fire Watch</a><nav aria-label="Pages"><a href="index.html">Live map</a><a href="history.html" aria-current=page>Fire history</a><a href="evidence.html">Satellite evidence</a><a href="review.html">Review days</a><a href="methods.html">Data and methods</a><a href="settings.html">Settings</a></nav></header>
 <main class="page" id="main">
   <h1>Fire history at the Bakoteh dumpsite</h1>
   <p class="lede" id="lede"></p>
@@ -41,7 +41,7 @@
   <p>Fire detections: NASA FIRMS. Images: Copernicus Sentinel-2 and NASA GIBS. Weather: Open-Meteo. Population: WorldPop. <a href="methods.html#sources">Sources and licences</a></p>
   <p id="gen"></p>
 </div></footer>
-<script src="site.js?v=3"></script>
+<script src="site.js?v=4"></script>
 <script src="data.js"></script>
 <script>document.getElementById("gen").textContent = (window.BAKOTEH || {}).generated ? "Data updated " + BAKOTEH.generated : "";</script>
 <script>
@@ -53,7 +53,7 @@ const total = M.reduce((a, m) => a + m.days, 0);
 if (!M.length) $("lede").textContent = "No fire history yet. Run the pipeline first.";
 else {
   const perYear = years.map(y => [y, M.filter(m => m.m.startsWith(y)).reduce((a, m) => a + m.days, 0)]), worst = perYear.reduce((a, b) => b[1] > a[1] ? b : a);
-  $("lede").textContent = `Every day since ${date(D.history_start)} on which a NASA satellite detected fire within ${n(D.match_radius_m)} metres of the centre of the dumpsite.`;
+  $("lede").textContent = `Every day since ${date(D.history_start)} on which a NASA satellite detected fire at the dumpsite or within ${n(D.match_m)} metres of its fence.`;
   $("facts").innerHTML = [[n(total), "fire days detected"], [worst[0], `year with the most fire days (${worst[1]})`], [n(SD.filter(d => d.heavy).length), "days with heavy smoke likely (estimate)"], [date(D.last_fire, {day: "numeric", month: "short", year: "numeric"}), "most recent fire day"]].map(([a, b]) => `<div><b>${a}</b><span>${b}</span></div>`).join("");
   const RAMP = ["#edf1f2", "#f6cdbb", "#eb9c7c", "#d9673f", "#b23a17", "#701f0b"], STEP = [0, 1, 2, 3, 4, 6];
   const col = v => RAMP[STEP.filter(s => v >= s).length - 1];

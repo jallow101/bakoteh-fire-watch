@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings · Bakoteh Fire Watch</title>
+<meta name="description" content="Adjust the dumpsite fence, neighbourhood positions, fire matching and smoke assumptions.">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css?v=4">
+<style>
+#map{height:min(68vh,640px);margin-top:14px;background:#26343a}
+.maptools{display:flex;gap:8px 18px;flex-wrap:wrap;align-items:center;margin-top:10px}.maptools b{font-variant-numeric:tabular-nums}
+.v{width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid var(--teal);box-sizing:border-box}.v.sel{background:#ffd84d;border-color:#a61e12}
+.mid{width:10px;height:10px;border-radius:50%;background:#fff;opacity:.6;border:1px solid #14252d;box-sizing:border-box}
+.place{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;background:#fff;color:var(--ink);font:600 13px "Source Sans 3",sans-serif;padding:2px 7px;border-radius:2px;box-shadow:0 1px 3px rgba(0,0,0,.45);cursor:move}
+.set{display:grid;grid-template-columns:minmax(0,1fr) 130px;gap:4px 18px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line);max-width:820px}
+.set label{font-weight:600}.set .small{grid-column:1;max-width:64ch}.set .in{grid-column:2;grid-row:1;display:flex;align-items:center;gap:6px}.set input{width:80px;text-align:right}
+.set.changed label::after{content:" changed";color:var(--fire);font-weight:400;font-size:14px}
+#places input[type=text]{width:100%;min-width:130px}#places td{vertical-align:middle;white-space:nowrap}#places input[type=checkbox]{min-height:0;width:20px;height:20px}
+.steps li{margin-bottom:10px;max-width:72ch}.bad{border-left-color:var(--fire)}
+.go{background:var(--teal);border-color:var(--teal);color:#fff;font-weight:600;display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:4px;text-decoration:none}.go:hover{background:var(--deep);color:#fff}
+@media(max-width:700px){.set{grid-template-columns:1fr}.set .in,.set .small{grid-column:1;grid-row:auto}#map{height:56vh}}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site"><a class="name" href="index.html">Bakoteh Fire Watch</a><nav aria-label="Pages"><a href="index.html">Live map</a><a href="history.html">Fire history</a><a href="evidence.html">Satellite evidence</a><a href="review.html">Review days</a><a href="methods.html">Data and methods</a><a href="settings.html" aria-current=page>Settings</a></nav></header>
+<main class="page" id="main">
+  <h1>Settings</h1>
+  <p class="lede">Move the fence, put neighbourhoods in the right place and change how fires and smoke are worked out. Changes stay in this browser until you save them to the project.</p>
+  <div class="note" id="state" style="margin-top:16px" aria-live="polite"></div>
+
+  <section><h2>Fence and neighbourhoods</h2>
+    <p>Drag a round handle to move a corner. Drag a small dot between two corners to add one. Click a corner, then press Delete corner to remove it. Drag a name to move a neighbourhood.</p>
+    <div id="map" role="region" aria-label="Map for editing the fence"></div>
+    <div class="maptools"><button id="del" disabled>Delete corner</button><button id="undo" disabled>Undo</button><span>Area <b id="area"></b></span><span>Fence length <b id="len"></b></span><span>Corners <b id="corners"></b></span></div>
+  </section>
+
+  <section><h2>Which fires count as the dumpsite</h2>
+    <div id="g-match"></div>
+    <p id="count" style="margin-top:12px"></p></section>
+
+  <section><h2>Neighbourhoods</h2>
+    <p>Tick “Sensitive” for places such as schools, clinics and children's homes.</p>
+    <div class="scroll"><table id="places"><thead><tr><th>Name</th><th>Position</th><th>Sensitive</th><th></th></tr></thead><tbody></tbody></table></div>
+    <button id="addplace" style="margin-top:12px">Add a place at the middle of the map</button></section>
+
+  <section><h2>Smoke</h2><p>These shape the smoke forecast. The preview uses them straight away.</p><div id="g-smoke"></div></section>
+  <section><h2>Heavy smoke days</h2><p>A day is marked “heavy smoke likely” when it meets both of these.</p><div id="g-heavy_smoke"></div></section>
+  <section><h2>Reading the satellite images</h2><p>Set from 155 images. Change these only if you see flames or burnt ground being missed or wrongly marked.</p><div id="g-images"></div></section>
+
+  <section id="save"><h2>Save your changes</h2>
+    <p><button id="preview" class="go">Preview on the live map</button> <button id="reset">Throw away my changes</button></p>
+    <ol class="steps">
+      <li>Press <button id="copy">Copy settings</button> or <button id="dl">Download site.json</button></li>
+      <li>Open <a href="https://github.com/jallow101/bakoteh-fire-watch/edit/main/data/site.json" target="_blank" rel="noopener">the settings file on GitHub</a>. You need to be signed in to an account that can edit the project.</li>
+      <li>Select everything in the file, paste, and press <b>Commit changes</b>. The site then reworks every fire day with the new settings and updates itself. Allow about an hour.</li>
+    </ol>
+    <textarea id="out" readonly hidden aria-label="Settings to copy" style="width:100%;height:180px;font:12px/1.4 ui-monospace,monospace;padding:8px"></textarea></section>
+</main>
+<footer class="foot"><div>
+  <p>Fire detections: NASA FIRMS. Images: Copernicus Sentinel-2 and NASA GIBS. Weather: Open-Meteo. Population: WorldPop. <a href="methods.html#sources">Sources and licences</a></p>
+  <p id="gen"></p>
+</div></footer>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="site.js?v=4"></script>
+<script src="data.js"></script>
+<script>
+{
+const D = window.BAKOTEH || {}, $ = id => document.getElementById(id), {esc, n} = Site, copyOf = o => JSON.parse(JSON.stringify(o));
+$("gen").textContent = D.generated ? "Data updated " + D.generated : "";
+const saved = D.settings, BOX = D.bbox || [-17, 13, -16, 14];
+let cur = {...copyOf(saved), ...(Site.draft() || {})};
+
+// ---- number settings: [group, key, label, unit, min, max, step, help]
+const FIELDS = [
+  ["match", "match_m", "Distance from the fence", "m", 0, 1500, 25, "A detection counts if the middle of its pixel is this close to the fence, or inside it. Fire pixels are 375 m to 1 km wide, so a fire at the edge of the dump is often placed outside it."],
+  ["smoke", "smoulder_kg_h", "Smouldering", "kg/h", 1, 20000, 10, "Waste burned each hour in a small, slow fire."],
+  ["smoke", "surface_kg_h", "Surface fire", "kg/h", 1, 20000, 10, "Waste burned each hour in an ordinary fire. Used for the past fire days."],
+  ["smoke", "major_kg_h", "Major fire", "kg/h", 1, 50000, 10, "Waste burned each hour in a large outbreak."],
+  ["smoke", "pm25_g_per_kg", "Fine particles released", "g/kg", .1, 100, .1, "PM2.5 from each kilogram of waste. Published values run from about 5 to 10."],
+  ["smoke", "height_m", "Height the smoke starts from", "m", 1, 200, 1, "Hot fires lift smoke higher, so less of it reaches people close by."],
+  ["smoke", "radius_m", "Size of the burning area", "m", 5, 500, 5, "Distance from the middle of the fire to its edge."],
+  ["heavy_smoke", "passes", "Satellite passes that saw fire, at least", "", 1, 20, 1, ""],
+  ["heavy_smoke", "frp_mw", "Peak fire power, at least", "MW", .1, 500, .5, ""],
+  ["images", "hot_b12_min", "Flame brightness", "", .05, 2, .01, "How bright a spot must be in infrared band 12."],
+  ["images", "hot_ratio", "Flame ratio", "×", 1, 10, .1, "How much brighter it must be in band 12 than in band 11."],
+  ["images", "dnbr_burn", "New burnt ground", "", .01, 1, .01, "Fall in the burn ratio between two clear images. Lower finds more scars, and more false ones."]];
+const ref = (s, g) => g === "match" ? s : s[g];
+FIELDS.forEach(([g, k, label, unit, lo, hi, step, help]) => {
+  $("g-" + g).insertAdjacentHTML("beforeend", `<div class="set" id="s-${k}"><label for="f-${k}">${esc(label)}</label><div class="in"><input id="f-${k}" type="number" min="${lo}" max="${hi}" step="any" inputmode="decimal"><span>${esc(unit)}</span></div>${help ? `<div class="small mute">${esc(help)}</div>` : ""}</div>`);
+  $("f-" + k).addEventListener("input", e => { const v = e.target.value === "" ? NaN : +e.target.value; e.target.toggleAttribute("aria-invalid", !(v >= lo && v <= hi)); if (v >= lo && v <= hi) { ref(cur, g)[k] = v; changed(); } else status(); });
+  $("f-" + k).addEventListener("change", e => { if (e.target.hasAttribute("aria-invalid")) { e.target.value = ref(cur, g)[k]; e.target.removeAttribute("aria-invalid"); status(); } });
+});
+
+// ---- map
+const map = L.map("map", {scrollWheelZoom: true, maxZoom: 20}).fitBounds(cur.fence, {padding: [30, 30]});
+let touched = false; $("map").addEventListener("pointerdown", () => touched = true);
+new ResizeObserver(() => { map.invalidateSize(); if (!touched) map.fitBounds(cur.fence, {padding: [30, 30], animate: false}); }).observe($("map"));
+L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {maxZoom: 20, maxNativeZoom: 19, attribution: "Imagery © Esri, Maxar, Earthstar Geographics"}).addTo(map);
+const zone = L.polygon(cur.fence, {color: "#ff5a36", opacity: .2, fillColor: "#ff5a36", fillOpacity: 0, lineJoin: "round", interactive: false}).addTo(map);   // thick line = matching distance
+const pts = L.layerGroup().addTo(map);
+const poly = L.polygon(cur.fence, {color: "#fff", weight: 3, fillColor: "#fff", fillOpacity: .06, interactive: false}).addTo(map);
+const handles = L.layerGroup().addTo(map), names = L.layerGroup().addTo(map);
+const dot = (cls, s) => L.divIcon({className: "", html: `<div class="${cls}"></div>`, iconSize: [s, s], iconAnchor: [s / 2, s / 2]});
+const r6 = v => Math.round(v * 1e6) / 1e6, at = m => { const p = m.getLatLng(); return [r6(p.lat), r6(p.lng)]; };
+let sel = null, history = [];
+const keep = () => { history.push(JSON.stringify([cur.fence, cur.neighbourhoods])); if (history.length > 50) history.shift(); };
+function drawZone() { const mpp = 156543.034 * Math.cos(cur.fence[0][0] * Math.PI / 180) / 2 ** map.getZoom(); zone.setStyle({weight: 2 * cur.match_m / mpp, stroke: cur.match_m > 0}); }
+map.on("zoomend", () => { drawZone(); drawHandles(); });
+function drawHandles() {
+  handles.clearLayers(); poly.setLatLngs(cur.fence); zone.setLatLngs(cur.fence);
+  const f = cur.fence;
+  f.forEach((p, i) => {
+    const q = f[(i + 1) % f.length];
+    if (map.latLngToLayerPoint(p).distanceTo(map.latLngToLayerPoint(q)) > 26) {       // room for an "add" dot
+      const m = L.marker([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], {icon: dot("mid", 10), draggable: true, keyboard: false, title: "Drag to add a corner"}).addTo(handles);
+      m.on("dragstart", () => { keep(); cur.fence.splice(i + 1, 0, at(m)); sel = i + 1; });
+      m.on("drag", () => { cur.fence[i + 1] = at(m); moved(); }); m.on("dragend", () => { drawHandles(); changed(); });
+    }
+    const v = L.marker(p, {icon: dot("v" + (sel === i ? " sel" : ""), 14), draggable: true, title: "Corner " + (i + 1), zIndexOffset: 500}).addTo(handles);
+    v.on("dragstart", () => { keep(); sel = i; }); v.on("drag", () => { cur.fence[i] = at(v); moved(); }); v.on("dragend", () => { drawHandles(); changed(); });
+    v.on("click", () => { sel = sel === i ? null : i; drawHandles(); });
+    v.on("keydown", e => { if (["Delete", "Backspace"].includes(e.originalEvent.key)) { sel = i; remove(); } });
+  });
+  $("del").disabled = sel == null || f.length <= 3; $("undo").disabled = !history.length;
+}
+const moved = () => { poly.setLatLngs(cur.fence); zone.setLatLngs(cur.fence); size(); };
+function size() { const s = Site.shape(cur.fence); $("area").textContent = s.area_ha.toFixed(1) + " ha"; $("len").textContent = (s.length_m / 1000).toFixed(2) + " km"; $("corners").textContent = cur.fence.length; }
+function remove() { if (sel == null || cur.fence.length <= 3) return; keep(); cur.fence.splice(sel, 1); sel = null; drawHandles(); changed(); }
+$("del").addEventListener("click", remove);
+$("undo").addEventListener("click", () => { if (!history.length) return; [cur.fence, cur.neighbourhoods] = JSON.parse(history.pop()); sel = null; drawHandles(); drawPlaces(); changed(); });
+
+// ---- neighbourhoods
+function drawPlaces() {
+  names.clearLayers();
+  cur.neighbourhoods.forEach(p => { const m = L.marker([p.lat, p.lon], {draggable: true, keyboard: false, icon: L.divIcon({className: "", iconSize: null, html: `<div class="place">${esc(p.name)}</div>`})}).addTo(names);
+    m.on("dragstart", keep); m.on("dragend", () => { [p.lat, p.lon] = at(m); drawPlaces(); changed(); }); });
+  document.querySelector("#places tbody").innerHTML = cur.neighbourhoods.map((p, i) => `<tr data-i="${i}"><td><input type="text" data-k="name" value="${esc(p.name)}" aria-label="Name"></td><td class="num">${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}</td><td><input type="checkbox" data-k="sensitive" ${p.sensitive ? "checked" : ""} aria-label="${esc(p.name)} is sensitive"></td><td><button data-do="show">Show on map</button> <button data-do="drop">Remove</button></td></tr>`).join("");
+}
+$("places").addEventListener("change", e => { const p = cur.neighbourhoods[e.target.closest("tr").dataset.i]; keep();
+  if (e.target.dataset.k === "name") p.name = e.target.value.trim() || p.name; else p.sensitive = e.target.checked; drawPlaces(); drawHandles(); changed(); });
+$("places").addEventListener("click", e => { const b = e.target.closest("[data-do]"); if (!b) return; const i = +b.closest("tr").dataset.i;
+  if (b.dataset.do === "show") { map.setView([cur.neighbourhoods[i].lat, cur.neighbourhoods[i].lon], 16); $("map").scrollIntoView({block: "center"}); }
+  else { keep(); cur.neighbourhoods.splice(i, 1); drawPlaces(); drawHandles(); changed(); } });
+$("addplace").addEventListener("click", () => { const c = map.getCenter(); keep(); cur.neighbourhoods.push({name: "New place", lat: r6(c.lat), lon: r6(c.lng), sensitive: false}); drawPlaces(); drawHandles(); changed();
+  const i = document.querySelector("#places tbody tr:last-child input"); i.focus(); i.select(); });
+
+// ---- what the matching rule gives
+function recount() {
+  const hit = (D.near || []).filter(p => Site.fenceDist(cur.fence, p) <= cur.match_m), was = D.site_points || [], days = a => new Set(a.map(p => p[2])).size;
+  pts.clearLayers(); const inn = new Set(hit);
+  (D.near || []).forEach(p => L.circleMarker(p, {radius: 3, color: "#fff", weight: 1, fillColor: inn.has(p) ? "#ff2d2d" : "#8f9ba1", fillOpacity: .9, interactive: false}).addTo(pts));
+  $("count").innerHTML = `With these settings, <b>${n(hit.length)} detections on ${n(days(hit))} days</b> since 2015 count as dumpsite fires. The published site counts ${n(was.length)} on ${n(days(was))} days. On the map above, red dots count and grey dots do not.`;
+}
+
+// ---- problems, status, saving
+function crosses(f) {            // does the fence cross itself?
+  const s = (a, b, c) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])), k = f.length;
+  for (let i = 0; i < k; i++) for (let j = i + 2; j < k; j++) { if (i === 0 && j === k - 1) continue;
+    const a = f[i], b = f[i + 1], c = f[j], d = f[(j + 1) % k]; if (s(a, b, c) * s(a, b, d) < 0 && s(c, d, a) * s(c, d, b) < 0) return true; }
+  return false;
+}
+function problem() {
+  const bad = document.querySelector("[aria-invalid]"); if (bad) return `“${bad.closest(".set").querySelector("label").textContent}” must be between ${bad.min} and ${bad.max}.`;
+  if (crosses(cur.fence)) return "The fence crosses itself. Move the corners so that the lines do not cross.";
+  const out = [...cur.fence, ...cur.neighbourhoods.map(p => [p.lat, p.lon])].some(([a, b]) => a <= BOX[1] || a >= BOX[3] || b <= BOX[0] || b >= BOX[2]);
+  return out ? "Something is outside the area this project covers." : "";
+}
+const order = s => JSON.stringify([s.name, s.fence, s.match_m, s.neighbourhoods.map(p => [p.name, p.lat, p.lon, p.sensitive]), ...FIELDS.slice(1).map(f => s[f[0]][f[1]])]);
+const dirty = () => order(cur) !== order(saved);
+function status() {
+  const p = problem(), d = dirty(); $("state").classList.toggle("bad", !!p);
+  $("state").innerHTML = p ? `<b>Please check:</b> ${esc(p)}` : d ? '<b>You have changes that are not saved to the project.</b> <a href="#save">Preview or save them</a>' : "Showing the settings the site uses now.";
+  for (const id of ["preview", "copy", "dl"]) $(id).disabled = !!p; $("reset").disabled = !d && !p;
+  FIELDS.forEach(([g, k]) => $("s-" + k).classList.toggle("changed", ref(cur, g)[k] !== ref(saved, g)[k]));
+}
+function changed() { size(); drawZone(); recount(); status(); $("undo").disabled = !history.length; if (!problem()) Site.draft(dirty() ? cur : null); }
+const text = () => JSON.stringify(cur, null, 2).replace(/\[\s+(-?[\d.]+),\s+(-?[\d.]+)\s+\]/g, "[$1, $2]") + "\n";
+$("preview").addEventListener("click", () => location.href = "index.html");
+$("reset").addEventListener("click", () => { if (!confirm("Go back to the settings the site uses now?")) return; Site.draft(null); cur = copyOf(saved); history = []; sel = null; all(); map.fitBounds(cur.fence, {padding: [30, 30]}); });
+$("copy").addEventListener("click", async () => { $("out").value = text(); $("out").hidden = false;
+  try { await navigator.clipboard.writeText(text()); $("copy").textContent = "Copied"; } catch (e) { $("out").select(); $("copy").textContent = "Select and copy below"; }
+  setTimeout(() => $("copy").textContent = "Copy settings", 2500); });
+$("dl").addEventListener("click", () => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text()], {type: "application/json"})); a.download = "site.json"; a.click(); URL.revokeObjectURL(a.href); });
+function all() { FIELDS.forEach(([g, k]) => { $("f-" + k).value = ref(cur, g)[k]; $("f-" + k).removeAttribute("aria-invalid"); }); drawHandles(); drawPlaces(); changed(); }
+all();
+}
+</script>
+</body>
+</html>

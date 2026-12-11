@@ -12,9 +12,9 @@ from datetime import datetime, timezone
 
 import pandas as pd
 
-from .config import (BURN_RATES, DATA, DOCS, HEAVY_FRP_MW, HEAVY_PASSES, HISTORY_START, HOT_B12_MIN,
+from .config import (BURN_RATES, DATA, DNBR_BURN, DOCS, FENCE, FIRMS_BBOX, HEAVY_FRP_MW, HEAVY_PASSES, HISTORY_START, HOT_B12_MIN,
                      HOT_RATIO, NEIGHBOURHOODS, POP_YEAR, PM25_BANDS, PM25_EF_G_PER_KG,
-                     SITE, SITE_MATCH_RADIUS_M, SOURCE_HEIGHT_M, SOURCE_RADIUS_M)
+                     SITE, SITE_MATCH_M, SOURCE_HEIGHT_M, SOURCE_RADIUS_M)
 
 
 def _read(name, **kw):
@@ -27,11 +27,11 @@ DOWNLOADS = [
     ("fires.csv", "satellite detection in the area", {
         "acq_date, acq_time": "date and GMT time (HHMM)", "latitude, longitude": "centre of the detection",
         "satellite, source": "satellite and FIRMS product", "frp": "fire radiative power, MW",
-        "confidence": "low, nominal or high", "dist_m, at_site": "distance to the dumpsite, and whether it counts as a dumpsite fire"}),
+        "confidence": "low, nominal or high", "dist_m, fence_m": "metres to the centre of the dumpsite, and to its fence (0 inside)", "at_site": "counted as a dumpsite fire"}),
     ("evidence_register.csv", "fire day", {
         "tier": "evidence grade A to D (N: reported by people only)", "detections, max_frp": "number and strongest fire power, MW",
         "before_date, after_date": "dates of the Sentinel-2 images", "hot_px": "burning 20 m pixels in the after image",
-        "dnbr": "fall in burn ratio between the two images"}),
+        "dnbr": "fall in burn ratio between the two images", "night_warmer_c": "how much warmer the dump was than the land around it, in the night heat image (degrees C)"}),
     ("smoke_days.csv", "fire day", {
         "passes": "separate satellite passes that saw fire", "heavy": "heavy smoke likely (estimate)",
         "people_peak, people_peak_hour": "residents above 35 ug/m3 in the worst hour, and which hour (modelled)",
@@ -88,11 +88,15 @@ def main():
         rng = pd.period_range(HISTORY_START, pd.Timestamp.now(), freq="M").astype(str)
         monthly = [{"m": m, "days": int(days.get(m, 0))} for m in rng]
 
-    site_points = []
+    site_points, near = [], []
     if len(fires):
         sp = fires[fires["at_site"].astype(bool)]
-        site_points = [[round(a, 5), round(b, 5), d.strftime("%Y-%m-%d")]
-                       for a, b, d in zip(sp["latitude"], sp["longitude"], sp["acq_date"])]
+        site_points = [[round(a, 5), round(b, 5), d.strftime("%Y-%m-%d"), s]
+                       for a, b, d, s in zip(sp["latitude"], sp["longitude"], sp["acq_date"], sp["satellite"])]
+
+        k = fires[fires["dist_m"] <= 3500]                   # lets the settings page recount as the fence is moved
+        near = [[round(a, 5), round(b, 5), d.strftime("%Y-%m-%d")]
+                for a, b, d in zip(k["latitude"], k["longitude"], k["acq_date"])]
 
     ev = _read("evidence_register.csv")
     evidence = []
@@ -106,6 +110,12 @@ def main():
             if r.get("max_frp") is not None:
                 r["max_frp"] = round(float(r["max_frp"]), 1)
             evidence.append(r)
+
+    # Every 20 m pixel where Sentinel-2 saw flames: the only data that shows where inside the fence it burns
+    scenes_p = DATA / "evidence_scenes.json"
+    scenes = json.loads(scenes_p.read_text())["scenes"].values() if scenes_p.exists() else []
+    flames = [{"date": m["date"], "px": m["flames"]} for m in scenes if m.get("flames")]
+    flames.sort(key=lambda f: f["date"])
 
     smoke = _read("smoke_days.csv")
     if len(smoke):
@@ -135,7 +145,8 @@ def main():
     bundle = {
         "generated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "sample": args.sample,
-        "site": SITE, "match_radius_m": SITE_MATCH_RADIUS_M,
+        "site": {**SITE, "fence": FENCE}, "match_m": SITE_MATCH_M,
+        "settings": json.loads((DATA / "site.json").read_text(encoding="utf-8")), "flames": flames,
         "neighbourhoods": NEIGHBOURHOODS,
         "smoke": {"ef_g_per_kg": PM25_EF_G_PER_KG, "burn_rates": BURN_RATES,
                   "height_m": SOURCE_HEIGHT_M, "radius_m": SOURCE_RADIUS_M,
@@ -145,14 +156,14 @@ def main():
         "history_start": HISTORY_START, "last_fire": last_fire,
         "dry_spell": dry_spell(),
         "downloads": [] if args.sample else downloads(),
-        "rules": {"hot_b12": HOT_B12_MIN, "hot_ratio": HOT_RATIO, "pop_year": POP_YEAR,
+        "rules": {"hot_b12": HOT_B12_MIN, "hot_ratio": HOT_RATIO, "dnbr": DNBR_BURN, "pop_year": POP_YEAR,
                   "heavy_passes": HEAVY_PASSES, "heavy_frp": HEAVY_FRP_MW},
         "risk": risk.to_dict("records") if len(risk) else [],
         "model": json.loads(metrics_p.read_text()) if metrics_p.exists() else None,
         "burn_scar": json.loads(scar_p.read_text()) if scar_p.exists() else None,
         "s2": s2.tail(40).to_dict("records") if len(s2) else [],
         "hourly": hourly,
-        "site_points": site_points,
+        "site_points": site_points, "near": near, "bbox": FIRMS_BBOX,
         "evidence": evidence,
         "heavy_rule": {"passes": HEAVY_PASSES, "frp": HEAVY_FRP_MW},
         "smoke_days": smoke.to_dict("records"),

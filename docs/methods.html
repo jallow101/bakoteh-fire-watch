@@ -8,12 +8,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="site.css?v=3">
+<link rel="stylesheet" href="site.css?v=4">
 <style>.page h3{margin-top:22px}.page li{max-width:72ch;margin-bottom:6px}</style>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="site"><a class="name" href="index.html">Bakoteh Fire Watch</a><nav aria-label="Pages"><a href="index.html">Live map</a><a href="history.html">Fire history</a><a href="evidence.html">Satellite evidence</a><a href="review.html">Review days</a><a href="methods.html" aria-current=page>Data and methods</a></nav></header>
+<header class="site"><a class="name" href="index.html">Bakoteh Fire Watch</a><nav aria-label="Pages"><a href="index.html">Live map</a><a href="history.html">Fire history</a><a href="evidence.html">Satellite evidence</a><a href="review.html">Review days</a><a href="methods.html" aria-current=page>Data and methods</a><a href="settings.html">Settings</a></nav></header>
 <main class="page" id="main">
   <h1>Data and methods</h1>
   <p class="lede">What this site shows, how it is worked out, where it can be wrong, and how to use the data yourself.</p>
@@ -27,9 +27,10 @@
     <div class="scroll"><table><thead><tr><th>File</th><th>One row per</th><th>Main columns</th></tr></thead><tbody id="files"></tbody></table></div></section>
 
   <section><h2>How it works</h2>
-    <h3>Fire days</h3><p>A fire day is any day on which a VIIRS (375 m) or MODIS (1 km) detection from NASA FIRMS falls within <span id="rad"></span> m of the centre of the dumpsite. The radius allows for the size of the site and the location error of the satellites.</p>
-    <h3>Flames and burn scars</h3><p>Sentinel-2 images (10 to 20 m) are taken from the last clear pass up to 25 days before and the first clear pass up to 6 days after. Burning pixels are those where reflectance in shortwave-infrared band 12 is above <span id="hb"></span> and more than <span id="hr"></span> times band 11. That rule was set on 155 images from December 2024 to December 2026. A new scar is a fall of 0.10 or more in the average normalised burn ratio of the site.</p>
-    <h3 id="smoke">Smoke</h3><p>A Gaussian plume: steady wind for each hour from Open-Meteo, atmospheric stability from wind, sunshine and cloud, and fine particles (PM2.5) from an assumed burn rate of 150, 600 or 2,500 kg of waste an hour at 9.8 g of PM2.5 per kg.</p>
+    <h3>Fire days</h3><p>A fire day is any day on which a VIIRS (375 m) or MODIS (1 km) detection from NASA FIRMS falls inside the dumpsite fence or within <span id="rad"></span> m of it. A detection is a square 375 m to 1 km wide, recorded at its middle point, so a fire inside the dump is often recorded a few hundred metres outside it. That is why dots on the map can sit beyond the fence. The fence was traced on satellite imagery and encloses <span id="ha"></span> hectares. It can be changed on the <a href="settings.html">Settings</a> page.</p>
+    <h3>Flames and burn scars</h3><p>Sentinel-2 images (10 to 20 m) are taken from the last clear pass up to 25 days before and the first clear pass up to 6 days after. Burning pixels are those where reflectance in shortwave-infrared band 12 is above <span id="hb"></span> and more than <span id="hr"></span> times band 11. That rule was set on 155 images from December 2024 to December 2026. A new scar is a fall of <span id="db"></span> or more in the average normalised burn ratio of the site. “Where it burns” on the live map shows every 20 m square inside the fence where this rule found flames.</p>
+    <h3 id="night">Night heat images</h3><p>Sentinel-2 only passes at about 11:30 in the morning, so it has no night pictures. For fires detected at night this site uses the VIIRS thermal band (11.5 µm, 375 m), which measures how warm the ground is. Colours show the difference from land 1 to 3 km away. Nights with cloud nearby are left out, and so are the few fires seen only by MODIS. Small fires warm a whole 375 m square very little and often do not stand out, even though the fire detection itself, which uses a more sensitive band, is sound.</p>
+    <h3 id="smoke">Smoke</h3><p>A Gaussian plume: steady wind for each hour from Open-Meteo, atmospheric stability from wind, sunshine and cloud, and fine particles (PM2.5) from an assumed burn rate of <span id="br"></span> kg of waste an hour at <span id="ef"></span> g of PM2.5 per kg.</p>
     <h3 id="people">People in unhealthy smoke</h3><p>For each hour the plume is worked out at the centre of every 100 m cell of the WorldPop <span id="py"></span> population map within 10 km. Residents of cells above 35 µg/m³ are added up. For past fire days the same is done with that day's real wind, assuming a surface fire that burned all day. The 2026 population is used for every year, so days can be compared with each other, but early years overstate the number living there at the time.</p>
     <h3>Heavy smoke days</h3><p id="hv"></p>
     <h3>Fire risk</h3><p id="risk"></p></section>
@@ -40,13 +41,13 @@
     <li><b>Smoke amounts could be wrong by several times.</b> Burn rate and emission factor are assumed. A PM2.5 sensor near the site would fix this.</li>
     <li><b>Population is where people live,</b> not where they are at a given hour, and takes no account of being indoors.</li>
     <li><b>The satellite record is not uniform.</b> NOAA-20 joined in April 2018 and NOAA-21 in March 2023, so fires are more likely to be caught in later years.</li>
-    <li><b>Neighbourhood positions are approximate.</b></li></ul></section>
+    <li><b>Neighbourhood positions are approximate.</b> They can be corrected on the <a href="settings.html">Settings</a> page.</li></ul></section>
 
   <section id="sources"><h2>Sources and licences</h2>
     <div class="scroll"><table><tbody>
       <tr><td>Fire detections</td><td><a href="https://firms.modaps.eosdis.nasa.gov/">NASA FIRMS</a>, VIIRS and MODIS active fire products</td></tr>
       <tr><td>Detailed images</td><td><a href="https://planetarycomputer.microsoft.com/dataset/sentinel-2-l2a">Copernicus Sentinel-2 L2A</a>, via Microsoft Planetary Computer. Contains modified Copernicus Sentinel data</td></tr>
-      <tr><td>Daily wide images</td><td><a href="https://www.earthdata.nasa.gov/gibs">NASA GIBS</a></td></tr>
+      <tr><td>Daily wide images and night heat</td><td><a href="https://www.earthdata.nasa.gov/gibs">NASA GIBS</a></td></tr>
       <tr><td>Weather</td><td><a href="https://open-meteo.com/">Open-Meteo</a>, CC BY 4.0</td></tr>
       <tr><td>Population</td><td><a href="https://hub.worldpop.org/">WorldPop</a>, Global 2015 to 2030 release R2025A, 100 m, CC BY 4.0</td></tr>
       <tr><td>Map imagery</td><td>Esri, Maxar, Earthstar Geographics</td></tr></tbody></table></div>
@@ -57,13 +58,13 @@
   <p>Fire detections: NASA FIRMS. Images: Copernicus Sentinel-2 and NASA GIBS. Weather: Open-Meteo. Population: WorldPop. <a href="methods.html#sources">Sources and licences</a></p>
   <p id="gen"></p>
 </div></footer>
-<script src="site.js?v=3"></script>
+<script src="site.js?v=4"></script>
 <script src="data.js"></script>
 <script>document.getElementById("gen").textContent = (window.BAKOTEH || {}).generated ? "Data updated " + BAKOTEH.generated : "";</script>
 <script>
 {
 const D = window.BAKOTEH || {}, $ = id => document.getElementById(id), {esc, n} = Site, m = D.model, R = D.rules || {};
-$("rad").textContent = n(D.match_radius_m); $("hb").textContent = R.hot_b12; $("hr").textContent = R.hot_ratio; $("py").textContent = R.pop_year;
+$("rad").textContent = n(D.match_m); $("ha").textContent = (D.site || {}).area_ha; $("hb").textContent = R.hot_b12; $("hr").textContent = R.hot_ratio; $("db").textContent = (R.dnbr ?? .1).toFixed(2); $("py").textContent = R.pop_year; const S = D.smoke || {burn_rates: {}}, B = Object.values(S.burn_rates); $("br").textContent = B.slice(0, -1).map(n).join(", ") + " or " + n(B[B.length - 1]); $("ef").textContent = S.ef_g_per_kg;
 $("hv").textContent = `Satellites measure heat, not smoke. A day is marked “heavy smoke likely” when the fire was seen on at least ${R.heavy_passes} separate passes and reached at least ${R.heavy_frp} MW of fire power. This is a working rule, to be tested against the answers on the Review page.`;
 $("risk").textContent = !m ? "Not available yet." : m.kind === "model" ? `A gradient-boosted model learns from past weather and fire days (dry spell, humidity, heat, wind, season, recent fires). Tested on days it had not seen (${m.test_period}), it scored a ROC-AUC of ${m.roc_auc}; a simple weather rule scored ${m.heuristic_roc_auc}. On this scale 0.5 is no better than chance and 1 is perfect. Its average precision was ${m.pr_auc}, against ${m.test_base_rate} for guessing. The test period had only ${m.test_fire_days} fire days, close together, so these scores are uncertain and the forecast is a rough guide.` : `There are too few fire days to train a model, so a simple weather rule is used (${m.reason}).`;
 $("files").innerHTML = (D.downloads || []).map(f => `<tr><td><a href="data/${esc(f.file)}" download>${esc(f.file)}</a><br><span class="small mute">${n(f.rows)} rows</span></td><td>${esc(f.per)}</td><td>${f.cols.map(([k, v]) => `<code>${esc(k)}</code> ${esc(v)}`).join("<br>")}</td></tr>`).join("");

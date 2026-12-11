@@ -32,7 +32,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import os
 import threading
 import time
@@ -45,17 +44,17 @@ import pandas as pd
 import requests
 from PIL import Image, ImageDraw
 
-from .config import DATA, DNBR_BURN, DOCS, HOT_B12_MIN, HOT_RATIO, SITE
+from .config import DATA, DNBR_BURN, DOCS, FENCE, HOT_B12_MIN, HOT_RATIO, SITE
+from .fence import mask as fence_mask, outline
 
 EV = DOCS / "evidence"
-S2_DIR, DAILY_DIR = EV / "s2", EV / "daily"
+S2_DIR, DAILY_DIR, NIGHT_DIR = EV / "s2", EV / "daily", EV / "night"
 CACHE = DATA / "evidence_scenes.json"
 CHIPS = DATA / "s2_chips"
 REGISTER = DATA / "evidence_register.csv"
 CATALOG = "https://planetarycomputer.microsoft.com/api/stac/v1"
 GIBS = "https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi"
 CHIP_HALF_M = 900          # Sentinel-2 chip: 1.8 km square around the site
-CORE_M = 260               # dumpsite core used for cloud check and NBR
 DAILY_HALF_DEG = 0.15      # NASA daily image: ~33 km square
 AFTER_DAYS, BEFORE_DAYS = 6, 25
 SCALE = 3                  # upscale chips for display
@@ -142,11 +141,10 @@ def _stretch(a, lo, hi):
     return np.clip((a - lo) / (hi - lo), 0, 1) ** 0.8
 
 
-def _annotate(img: Image.Image, label: str) -> Image.Image:
+def _annotate(img: Image.Image, label: str, fence: list) -> Image.Image:
     d = ImageDraw.Draw(img)
     w, h = img.size
-    r = (math.sqrt(SITE["area_ha"] * 1e4 / math.pi) / (2 * CHIP_HALF_M)) * w
-    d.ellipse([w / 2 - r, h / 2 - r, w / 2 + r, h / 2 + r], outline=(255, 255, 255), width=2)
+    d.line([(x * w, y * h) for x, y in [*fence, *fence[:2]]], fill=(255, 255, 255), width=2, joint="curve")
     bar = 500 / (2 * CHIP_HALF_M) * w                      # 500 m scale bar
     d.rectangle([10, h - 18, 10 + bar, h - 13], fill=(255, 255, 255))
     d.text((12, h - 32), "500 m", fill=(255, 255, 255))
@@ -162,8 +160,8 @@ def render_scene(item) -> dict:
     z = load_chip(item)
     b, scl = z["bounds"], z["SCL"]
     n = scl.shape[0]
-    yy, xx = np.mgrid[:n, :n]
-    core = (xx - n / 2) ** 2 + (yy - n / 2) ** 2 <= (CORE_M / 10) ** 2
+    core = fence_mask(b[0], b[3], 10, (n, n), crs)
+    fence = [((x - b[0]) / (b[2] - b[0]), (b[3] - y) / (b[3] - b[1])) for x, y in outline(crs)]
     bad = np.isin(scl, [0, 3, 8, 9, 10])                    # nodata, shadow, cloud, cirrus
     cloud = float(bad[core].mean())
     meta = {"scene": item.id, "date": item.datetime.date().isoformat(), "cloud_core": round(cloud, 2)}
@@ -188,14 +186,16 @@ def render_scene(item) -> dict:
     big = (n * SCALE, n * SCALE)
     tc = Image.fromarray(rgb.astype("uint8")).resize(big, Image.BILINEAR)
     sw = Image.fromarray(swir).resize(big, Image.NEAREST)
-    _annotate(tc, f"Sentinel-2 true colour  {meta['date']}").save(S2_DIR / f"{item.id}_true.jpg", quality=82)
-    _annotate(sw, f"Sentinel-2 SWIR (flames yellow)  {meta['date']}").save(S2_DIR / f"{item.id}_swir.jpg", quality=82)
+    _annotate(tc, f"Sentinel-2 true colour  {meta['date']}", fence).save(S2_DIR / f"{item.id}_true.jpg", quality=82)
+    _annotate(sw, f"Sentinel-2 SWIR (flames yellow)  {meta['date']}", fence).save(S2_DIR / f"{item.id}_swir.jpg", quality=82)
 
     from pyproj import Transformer
     back = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
     lon0, lat0 = back.transform(b[0], b[1])
     lon1, lat1 = back.transform(b[2], b[3])
-    meta.update(usable=True, hot_px=hot_px, nbr_core=nbr_core,
+    r, c = np.nonzero((hot & core)[::2, ::2])               # one entry per 20 m pixel
+    flames = [back.transform(b[0] + 20 * j + 10, b[3] - 20 * i - 10) for i, j in zip(r, c)]
+    meta.update(usable=True, hot_px=hot_px, flames=[[round(la, 6), round(lo, 6)] for lo, la in flames], nbr_core=nbr_core,
                 true=f"evidence/s2/{item.id}_true.jpg", swir=f"evidence/s2/{item.id}_swir.jpg",
                 bounds=[[round(lat0, 6), round(lon0, 6)], [round(lat1, 6), round(lon1, 6)]])
     return meta
@@ -262,7 +262,97 @@ def daily_image(day: str, pts: pd.DataFrame) -> str | None:
     return f"evidence/daily/{day}.jpg"
 
 
+# ---------------------------------------------------------------- NASA night heat
+NIGHT_SAT = {"N": "VIIRS_SNPP", "N20": "VIIRS_NOAA20", "N21": "VIIRS_NOAA21"}
+NIGHT_HALF_DEG = 0.035     # ~8 km square
+NIGHT_CLEAR_K = 2.2        # on a clear night the land nearby varies by less than this; clouds vary more
+HEAT = np.array([[0, 0, 12], [60, 12, 80], [150, 35, 80], [225, 85, 35], [250, 175, 30], [255, 255, 200]], float)
+_palette = None
+
+
+def _kelvin(im: Image.Image) -> np.ndarray:
+    """Turn the picture's colours back into temperatures, using NASA's own colour table."""
+    global _palette
+    if _palette is None:
+        import re
+        x = requests.get("https://gibs.earthdata.nasa.gov/colormaps/v1.3/VIIRS_Brightness_Temp_BandI5.xml", timeout=60)
+        x.raise_for_status()
+        _palette = {}
+        for e in re.findall(r"<ColorMapEntry [^>]*>", x.text):
+            rgb, val = re.search(r'rgb="([\d,]+)"', e), re.search(r'value="[\[(]([\d.]+)', e)
+            if rgb and val and 'transparent="true"' not in e:
+                _palette.setdefault(tuple(int(v) for v in rgb[1].split(",")), float(val[1]))
+    a = np.asarray(im.convert("RGB"))
+    return np.array([[_palette.get(tuple(p), np.nan) for p in row] for row in a])
+
+
+def night_image(day: str, pts: pd.DataFrame) -> tuple[str | None, float | None]:
+    """Night temperature picture (375 m) for a day with a night-time detection, if the sky was clear.
+
+    Colours show the difference from the land nearby, so days can be compared.
+    Returns the file and how much warmer the dump was than that land."""
+    pts = pts[(pts["daynight"] == "N") & pts["at_site"].astype(bool)]
+    sats = [s for s in pts.sort_values("frp", ascending=False)["satellite"].astype(str).drop_duplicates() if s in NIGHT_SAT]
+    h, px = NIGHT_HALF_DEG, 21                             # one image pixel is about one satellite pixel
+    s, w, n, e = SITE["lat"] - h, SITE["lon"] - h, SITE["lat"] + h, SITE["lon"] + h
+    for sat in sats:
+        try:
+            r = requests.get(GIBS, params={"SERVICE": "WMS", "REQUEST": "GetMap", "VERSION": "1.3.0",
+                             "LAYERS": f"{NIGHT_SAT[sat]}_Brightness_Temp_BandI5_Night", "CRS": "EPSG:4326",
+                             "BBOX": f"{s},{w},{n},{e}", "WIDTH": px, "HEIGHT": px, "FORMAT": "image/png", "TIME": day}, timeout=60)
+            r.raise_for_status()
+            t = _kelvin(Image.open(BytesIO(r.content)))
+        except (requests.RequestException, OSError) as ex:
+            print("  night image failed", day, sat, type(ex).__name__)
+            continue
+        if np.isnan(t).mean() > .2:
+            continue
+        yy, xx = np.mgrid[:px, :px]
+        d = np.hypot(xx - (px - 1) / 2, yy - (px - 1) / 2) * 2 * h * 111000 / px
+        near = t[(d > 1200) & (d < 3000)]
+        spread = np.nanpercentile(near, 90) - np.nanpercentile(near, 10)
+        if spread > NIGHT_CLEAR_K:
+            continue
+        land = np.nanmedian(near)
+        warm = round(float(np.nanmax(t[d < 600]) - land), 1)
+        v = np.clip((np.nan_to_num(t, nan=land) - land + 2) / 6, 0, 1) * (len(HEAT) - 1)     # -2 to +4 degrees
+        rgb = np.stack([np.interp(v, range(len(HEAT)), HEAT[:, k]) for k in range(3)], -1).astype("uint8")
+        img = Image.fromarray(rgb).resize((540, 540), Image.NEAREST)
+        dr = ImageDraw.Draw(img)
+        xy = lambda la, lo_: ((lo_ - w) / (e - w) * 540, (n - la) / (n - s) * 540)
+        dr.line([xy(*p) for p in [*FENCE, FENCE[0]]], fill=(255, 255, 255), width=2)
+        for p in pts[pts["satellite"].astype(str) == sat].itertuples():        # the pixels that raised the alarm
+            x, y = xy(p.latitude, p.longitude)
+            r = 187.5 / 111000 / (2 * h) * 540
+            dr.rectangle([x - r, y - r, x + r, y + r], outline=(90, 220, 255), width=2)
+        dr.rectangle([0, 0, 540, 20], fill=(0, 0, 0))
+        times = ", ".join(f"{x[:2]}:{x[2:]}" for x in sorted(set(pts[pts["satellite"].astype(str) == sat]["acq_time"])))
+        dr.text((6, 4), f"NASA {NIGHT_SAT[sat].replace('_', ' ')} night heat {day}. Blue squares: fire detected {times} GMT", fill=(255, 255, 255))
+        dr.rectangle([0, 520, 540, 540], fill=(0, 0, 0))
+        for i in range(160):
+            dr.line([(60 + i, 525), (60 + i, 535)], fill=tuple(int(np.interp(i / 32, range(len(HEAT)), HEAT[:, k])) for k in range(3)))
+        dr.text((6, 524), "2 cooler", fill=(255, 255, 255))
+        dr.text((226, 524), "4 C warmer than land nearby (sea is also warm)", fill=(255, 255, 255))
+        NIGHT_DIR.mkdir(parents=True, exist_ok=True)
+        img.save(NIGHT_DIR / f"{day}.png", optimize=True)
+        return f"evidence/night/{day}.png", warm
+    return None, None
+
+
 # ---------------------------------------------------------------- main
+# Cached results only hold for the same fence and thresholds.
+SETUP = [[list(p) for p in FENCE], CHIP_HALF_M, HOT_B12_MIN, HOT_RATIO]
+
+
+def _saved() -> dict:
+    return json.loads(CACHE.read_text()) if CACHE.exists() else {}
+
+
+def settings_changed() -> bool:
+    """True if the fence or thresholds differ from the ones the saved results used."""
+    return _saved().get("setup") != SETUP
+
+
 def dnbr_of(before, after):
     if not before or not after or before["nbr_core"] is None or after["nbr_core"] is None:
         return None
@@ -311,10 +401,8 @@ def main():
     last = min(date.fromisoformat(max(days)) + timedelta(days=AFTER_DAYS), date.today())
     scenes = search_scenes(max(first, date(2015, 6, 27)), last)
     print(f"{len(scenes)} Sentinel-2 acquisition dates")
-    # Cached results only hold for the same site centre and thresholds.
-    setup = [SITE["lat"], SITE["lon"], CORE_M, CHIP_HALF_M, HOT_B12_MIN, HOT_RATIO]
-    saved = json.loads(CACHE.read_text()) if CACHE.exists() else {}
-    cache = saved["scenes"] if saved.get("setup") == setup else {}
+    saved = _saved()
+    cache = saved["scenes"] if saved.get("setup") == SETUP else {}
     lock, scene_locks = threading.Lock(), {i.id: threading.Lock() for i in scenes}
 
     def meta_for(item):
@@ -328,7 +416,7 @@ def main():
                 with lock:
                     cache[item.id] = m
                     keep = {k: v for k, v in cache.items() if "error" not in v}
-                    CACHE.write_text(json.dumps({"setup": setup, "scenes": keep}))
+                    CACHE.write_text(json.dumps({"setup": SETUP, "scenes": keep}))
             return cache[item.id]
 
     def one_day(day):
@@ -356,6 +444,7 @@ def main():
             if near:
                 why += f"; Sentinel-2 saw flames {' and '.join(near)}"
                 why = why.replace(" 1 days", " 1 day")
+        night, warmer = (None, None) if args.no_daily else night_image(day, dpts)
         return {
             "date": day, "detections": len(dpts), "max_frp": dpts["frp"].max() if len(dpts) else None,
             "times": " ".join(sorted(set(dpts["acq_time"].astype(str)))),
@@ -367,6 +456,7 @@ def main():
             "hot_px": after and after.get("hot_px"),
             "dnbr": dnbr_of(before, after),
             "daily": None if args.no_daily else daily_image(day, allpts),
+            "night": night, "night_warmer_c": warmer,
         }
 
     rows = []
@@ -379,8 +469,20 @@ def main():
     reg = pd.DataFrame(rows)
     if REGISTER.exists():                              # keep days outside this run's range
         old = pd.read_csv(REGISTER)
+        known = DATA / "known_fires.csv"               # but not days that no longer count as dumpsite fires
+        valid = set(fires.loc[fires["at_site"].astype(bool), "acq_date"]) | (
+            set(pd.read_csv(known)["date"]) if known.exists() else set())
+        old = old[old["date"].isin(valid)]
         old = old[~old["before_true"].astype(str).str.contains("evidence/sample")
                   & ~old["after_true"].astype(str).str.contains("evidence/sample")]
+        prev = old.set_index("date")
+        for i, r in reg.iterrows():                    # a failed NASA download must not lose an earlier image
+            for cols in (["daily"], ["night", "night_warmer_c"]):
+                if pd.isna(r[cols[0]]) and r["date"] in prev.index and cols[0] in prev:
+                    was = prev.loc[r["date"], cols[0]]
+                    if isinstance(was, str) and (DOCS / was).exists():
+                        for c in cols:
+                            reg.at[i, c] = prev.loc[r["date"], c]
         reg = pd.concat([old[~old["date"].isin(reg["date"])], reg])
     reg.sort_values("date", ascending=False).to_csv(REGISTER, index=False)
     print(reg["tier"].value_counts().sort_index().to_string())

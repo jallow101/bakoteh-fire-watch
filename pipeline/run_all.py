@@ -43,7 +43,8 @@ def main():
         _run(burn_scars)
     if a.evidence and not a.sample:
         from . import evidence
-        _run(evidence, *([] if a.history else ["--since", _recent()]))
+        everything = a.history or evidence.settings_changed()      # new fence or thresholds: redo every day
+        _run(evidence, *([] if everything else ["--since", _recent()]))
     _run(risk_model)
     _run(plume)
     if not a.sample:
