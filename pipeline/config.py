@@ -1,8 +1,8 @@
 """Project settings for Bakoteh Fire Watch.
 
-Coordinates below are APPROXIMATE. Before relying on any output, open the
-dashboard, drag the site marker onto the dumpsite in the satellite image,
-and paste the printed coordinates back here.
+The site centre is measured from Sentinel-2. The neighbourhood points are still
+APPROXIMATE: open the dashboard, drag each label to its place, and paste the
+printed coordinates back here.
 """
 from pathlib import Path
 
@@ -29,8 +29,8 @@ DATA.mkdir(exist_ok=True)
 # --- The dumpsite -----------------------------------------------------------
 SITE = {
     "name": "Bakoteh dumpsite",
-    "lat": 13.4385,          # approximate centre - verify on imagery
-    "lon": -16.6985,
+    "lat": 13.43910,         # centre of the 19.4 ha burn scar mapped by Sentinel-2
+    "lon": -16.69721,        # between 2026-10-28 and 2026-11-12
     "area_ha": 18,           # reported footprint (~45 acres)
 }
 # A fire pixel counts as "at the dumpsite" if its centre is within this
@@ -60,6 +60,13 @@ NEIGHBOURHOODS = [
 FIRMS_ARCHIVE_SOURCES = ["VIIRS_SNPP_SP", "VIIRS_NOAA20_SP", "MODIS_SP"]
 FIRMS_NRT_SOURCES = ["VIIRS_SNPP_NRT", "VIIRS_NOAA20_NRT", "VIIRS_NOAA21_NRT", "MODIS_NRT"]
 HISTORY_START = "2015-01-01"
+
+# --- Sentinel-2 thresholds --------------------------------------------------
+# Flames / glowing waste: reflectance at 2.2 um (B12) above HOT_B12_MIN and
+# more than HOT_RATIO times that at 1.6 um (B11).
+HOT_B12_MIN = 0.30
+HOT_RATIO = 1.5
+DNBR_BURN = 0.10           # drop in burn ratio (NBR) that counts as a new scar
 
 # --- Smoke model assumptions -----------------------------------------------
 # PM2.5 emission factor for open burning of mixed municipal waste (g per kg

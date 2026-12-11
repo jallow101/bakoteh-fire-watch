@@ -29,6 +29,7 @@ from rasterio.warp import Resampling, reproject
 from rasterio.windows import from_bounds
 
 from .config import DATA, SITE
+from .evidence import hot_mask
 
 CATALOG = "https://planetarycomputer.microsoft.com/api/stac/v1"
 HALF = 700                      # analysis box half-width around the site, metres
@@ -71,7 +72,7 @@ def scene_stats(item):
     b8a, b11, b12 = [(b - off) / 10000 for b in (b8a, b11, b12)]
     clear = np.isin(scl, list(CLEAR))
     nbr = np.where(clear, (b8a - b12) / (b8a + b12 + 1e-6), np.nan)
-    hot = clear & (b12 > 0.5) & (b12 > b11 * 1.1)               # flaming-front heuristic
+    hot = hot_mask(b11, b12) & (scl != 0)
     return nbr, hot, clear.mean(), tr, crs
 
 

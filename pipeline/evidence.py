@@ -24,24 +24,32 @@ Outputs:
     docs/evidence/daily/<date>.jpg                         (NASA daily image)
     data/evidence_register.csv                             (one row per fire day)
     data/evidence_scenes.json                              (scene cache)
+    data/s2_chips/<scene>.npz                              (raw bands, not committed:
+        lets you change thresholds or the site centre without downloading again)
 """
 from __future__ import annotations
 
 import argparse
 import json
 import math
+import os
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
+from io import BytesIO
 
 import numpy as np
 import pandas as pd
 import requests
 from PIL import Image, ImageDraw
 
-from .config import DATA, DOCS, SITE
+from .config import DATA, DNBR_BURN, DOCS, HOT_B12_MIN, HOT_RATIO, SITE
 
 EV = DOCS / "evidence"
 S2_DIR, DAILY_DIR = EV / "s2", EV / "daily"
 CACHE = DATA / "evidence_scenes.json"
+CHIPS = DATA / "s2_chips"
 REGISTER = DATA / "evidence_register.csv"
 CATALOG = "https://planetarycomputer.microsoft.com/api/stac/v1"
 GIBS = "https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi"
@@ -50,6 +58,16 @@ CORE_M = 260               # dumpsite core used for cloud check and NBR
 DAILY_HALF_DEG = 0.15      # NASA daily image: ~33 km square
 AFTER_DAYS, BEFORE_DAYS = 6, 25
 SCALE = 3                  # upscale chips for display
+CHIP_MARGIN_M = 400        # extra raw margin, so the site can move this far from the cache
+WORKERS = 6                # parallel scene downloads
+# Skip directory listings when opening remote files; retry dropped connections.
+for _k, _v in {"GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR", "GDAL_HTTP_MAX_RETRY": "4",
+               "GDAL_HTTP_RETRY_DELAY": "3", "GDAL_HTTP_TIMEOUT": "60"}.items():
+    os.environ.setdefault(_k, _v)
+# NASA daily layers with the first date each one covers, in order of preference.
+DAILY_LAYERS = [("VIIRS_SNPP", "2015-11-24"), ("VIIRS_NOAA20", "2018-01-05"),
+                ("VIIRS_NOAA21", "2024-01-17"), ("MODIS_Terra", "2000-02-24"),
+                ("MODIS_Aqua", "2002-07-04")]
 
 
 # ---------------------------------------------------------------- helpers
@@ -63,18 +81,60 @@ def _crs(item):
     return f"EPSG:{p['proj:epsg']}" if p.get("proj:epsg") else p.get("proj:code")
 
 
-def _read(href, bounds, shape=None, bands=None, resampling="bilinear"):
+def load_chip(item) -> dict:
+    """Raw bands around the site, 20 m bands repeated onto the 10 m grid.
+
+    Cached on disk; downloaded again only if the site moved out of the cache."""
+    crs = _crs(item)
+    x, y = (round(v / 20) * 20 for v in _site_xy(crs))        # snap to the 20 m grid
+    b = (x - CHIP_HALF_M, y - CHIP_HALF_M, x + CHIP_HALF_M, y + CHIP_HALF_M)
+    f = CHIPS / f"{item.id}.npz"
+    if f.exists():
+        with np.load(f) as z:
+            big = z["bounds"]
+            if big[0] <= b[0] and big[1] <= b[1] and big[2] >= b[2] and big[3] >= b[3]:
+                return _crop({k: z[k] for k in z.files}, big, b)
+    import planetary_computer
     import rasterio
-    from rasterio.enums import Resampling
     from rasterio.windows import from_bounds
-    with rasterio.open(href) as src:
-        win = from_bounds(*bounds, transform=src.transform)
-        kw = {"window": win, "boundless": True}
-        if shape:
-            kw.update(out_shape=((len(bands) if bands else 1),) + shape,
-                      resampling=getattr(Resampling, resampling))
-        arr = src.read(bands or 1, **kw)
-    return arr if bands else (arr[0] if arr.ndim == 3 else arr)
+    h = CHIP_HALF_M + CHIP_MARGIN_M
+    big = np.array([x - h, y - h, x + h, y + h])
+    for attempt in range(4):
+        try:
+            # sign now, not at search time: links expire after about an hour
+            a = planetary_computer.sign(item).assets
+            raw = {"bounds": big}
+            for k in ("SCL", "B04", "B8A", "B11", "B12", "visual"):
+                with rasterio.open(a[k].href) as src:
+                    arr = src.read(window=from_bounds(*big, transform=src.transform),
+                                   boundless=True, fill_value=0)
+                    step = round(src.res[0] / 10)
+                arr = arr.repeat(step, 1).repeat(step, 2)
+                raw[k] = arr.transpose(1, 2, 0) if k == "visual" else arr[0]
+            break
+        except Exception:
+            if attempt == 3:
+                raise
+            time.sleep(5 * (attempt + 1))
+    CHIPS.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_suffix(".tmp.npz")
+    np.savez_compressed(tmp, **raw)
+    tmp.replace(f)
+    return _crop(raw, big, b)
+
+
+def _crop(raw, big, b):
+    r, c, n = round((big[3] - b[3]) / 10), round((b[0] - big[0]) / 10), round((b[2] - b[0]) / 10)
+    return {"bounds": b, **{k: v[r:r + n, c:c + n] for k, v in raw.items() if k != "bounds"}}
+
+
+def hot_mask(b11, b12):
+    """Flames or glowing waste: much brighter at 2.2 um than at 1.6 um.
+
+    Sunlit ground, roofs, smoke and cloud are about equal or darker at 2.2 um, so
+    the ratio does the work; clouds in SCL are NOT masked because SCL often
+    labels the fire's own smoke as cloud."""
+    return (b12 > HOT_B12_MIN) & (b12 > HOT_RATIO * b11)
 
 
 def _stretch(a, lo, hi):
@@ -98,28 +158,27 @@ def _annotate(img: Image.Image, label: str) -> Image.Image:
 def render_scene(item) -> dict:
     """Make true-colour and SWIR chips of one scene; measure flames and NBR."""
     crs = _crs(item)
-    x, y = _site_xy(crs)
-    b = (x - CHIP_HALF_M, y - CHIP_HALF_M, x + CHIP_HALF_M, y + CHIP_HALF_M)
-    n = int(2 * CHIP_HALF_M / 10)
-    shape = (n, n)
-    a = item.assets
-    scl = _read(a["SCL"].href, b, shape, resampling="nearest")
+    z = load_chip(item)
+    b, scl = z["bounds"], z["SCL"]
+    n = scl.shape[0]
     yy, xx = np.mgrid[:n, :n]
     core = (xx - n / 2) ** 2 + (yy - n / 2) ** 2 <= (CORE_M / 10) ** 2
     bad = np.isin(scl, [0, 3, 8, 9, 10])                    # nodata, shadow, cloud, cirrus
     cloud = float(bad[core].mean())
     meta = {"scene": item.id, "date": item.datetime.date().isoformat(), "cloud_core": round(cloud, 2)}
-    if cloud > 0.3:
-        meta["usable"] = False
-        return meta
-
     off = 1000 if float(item.properties.get("s2:processing_baseline", "4.0")) >= 4 else 0
-    refl = lambda k: (_read(a[k].href, b, shape).astype("float32") - off) / 10000
+    refl = lambda k: (z[k].astype("float32") - off) / 10000
     b04, b8a, b11, b12 = refl("B04"), refl("B8A"), refl("B11"), refl("B12")
-    rgb = _read(a["visual"].href, b, shape, bands=[1, 2, 3]).transpose(1, 2, 0)
+    rgb = z["visual"]
 
     nbr = (b8a - b12) / (b8a + b12 + 1e-6)
-    hot = (~bad) & (b12 > 0.5) & (b12 > 1.1 * b11)
+    hot = hot_mask(b11, b12) & (scl != 0)
+    hot_px = round(int(hot[core].sum()) / 4)                # each 20 m pixel fills four 10 m cells
+    if cloud > 0.3 and hot_px < 2:                          # keep "cloudy" scenes with flames: that is smoke
+        meta["usable"] = False
+        return meta
+    clear = core & ~bad
+    nbr_core = round(float(nbr[clear].mean()), 4) if cloud <= 0.3 else None
     swir = np.dstack([_stretch(b12, 0.02, 0.45), _stretch(b8a, 0.02, 0.45), _stretch(b04, 0.01, 0.25)])
     swir = (swir * 255).astype("uint8")
     swir[hot] = (255, 255, 0)
@@ -135,16 +194,15 @@ def render_scene(item) -> dict:
     back = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
     lon0, lat0 = back.transform(b[0], b[1])
     lon1, lat1 = back.transform(b[2], b[3])
-    meta.update(usable=True, hot_px=int(hot[core].sum()), nbr_core=round(float(np.nanmean(nbr[core & ~bad])), 4),
+    meta.update(usable=True, hot_px=hot_px, nbr_core=nbr_core,
                 true=f"evidence/s2/{item.id}_true.jpg", swir=f"evidence/s2/{item.id}_swir.jpg",
                 bounds=[[round(lat0, 6), round(lon0, 6)], [round(lat1, 6), round(lon1, 6)]])
     return meta
 
 
 def search_scenes(start: date, end: date):
-    import planetary_computer
     from pystac_client import Client
-    cat = Client.open(CATALOG, modifier=planetary_computer.sign_inplace)
+    cat = Client.open(CATALOG)
     d = 0.005
     items = cat.search(collections=["sentinel-2-l2a"],
                        bbox=[SITE["lon"] - d, SITE["lat"] - d, SITE["lon"] + d, SITE["lat"] + d],
@@ -161,24 +219,34 @@ def daily_image(day: str, pts: pd.DataFrame) -> str | None:
     out = DAILY_DIR / f"{day}.jpg"
     if out.exists():
         return f"evidence/daily/{day}.jpg"
-    layer = ("VIIRS_SNPP_CorrectedReflectance_TrueColor" if day >= "2015-11-24"
-             else "MODIS_Terra_CorrectedReflectance_TrueColor")
     h = DAILY_HALF_DEG
     s, w, n, e = SITE["lat"] - h, SITE["lon"] - h, SITE["lat"] + h, SITE["lon"] + h
-    params = {"SERVICE": "WMS", "REQUEST": "GetMap", "VERSION": "1.3.0", "LAYERS": layer,
-              "CRS": "EPSG:4326", "BBOX": f"{s},{w},{n},{e}", "WIDTH": 540, "HEIGHT": 540,
-              "FORMAT": "image/jpeg", "TIME": day}
-    try:
-        r = requests.get(GIBS, params=params, timeout=60)
-        r.raise_for_status()
-        if not r.headers.get("content-type", "").startswith("image"):
-            return None
-    except requests.RequestException as ex:
-        print("  daily image failed", day, ex)
+    best = None                                  # (share of empty pixels, layer, image)
+    for layer, since in DAILY_LAYERS:
+        if day < since:
+            continue
+        params = {"SERVICE": "WMS", "REQUEST": "GetMap", "VERSION": "1.3.0",
+                  "LAYERS": f"{layer}_CorrectedReflectance_TrueColor",
+                  "CRS": "EPSG:4326", "BBOX": f"{s},{w},{n},{e}", "WIDTH": 540, "HEIGHT": 540,
+                  "FORMAT": "image/jpeg", "TIME": day}
+        try:
+            r = requests.get(GIBS, params=params, timeout=60)
+            r.raise_for_status()
+            if not r.headers.get("content-type", "").startswith("image"):
+                continue
+        except requests.RequestException as ex:
+            print("  daily image failed", day, layer, type(ex).__name__)
+            continue
+        im = Image.open(BytesIO(r.content)).convert("RGB")
+        empty = float((np.asarray(im).max(axis=2) < 8).mean())   # outage or swath gap = black
+        if best is None or empty < best[0]:
+            best = (empty, layer, im)
+        if empty < 0.02:
+            break
+    if best is None or best[0] > 0.5:
         return None
+    _, layer, img = best
     DAILY_DIR.mkdir(parents=True, exist_ok=True)
-    from io import BytesIO
-    img = Image.open(BytesIO(r.content)).convert("RGB")
     d = ImageDraw.Draw(img)
     px = lambda lat, lon: ((lon - w) / (e - w) * 540, (n - lat) / (n - s) * 540)
     for p in pts.itertuples():
@@ -187,20 +255,25 @@ def daily_image(day: str, pts: pd.DataFrame) -> str | None:
     cx, cy = px(SITE["lat"], SITE["lon"])
     d.ellipse([cx - 14, cy - 14, cx + 14, cy + 14], outline=(255, 255, 255), width=2)
     d.rectangle([0, 0, 540, 20], fill=(0, 0, 0))
-    d.text((6, 4), f"NASA {layer.split('_Corrected')[0].replace('_', ' ')} true colour {day} - red = fire pixels",
+    d.text((6, 4), f"NASA {layer.replace('_', ' ')} true colour {day} - red = fire pixels",
            fill=(255, 255, 255))
     img.save(out, quality=82)
     return f"evidence/daily/{day}.jpg"
 
 
 # ---------------------------------------------------------------- main
+def dnbr_of(before, after):
+    if not before or not after or before["nbr_core"] is None or after["nbr_core"] is None:
+        return None
+    return round(before["nbr_core"] - after["nbr_core"], 3)
+
+
 def tier(n, conf_high, after, before) -> tuple[str, str]:
     if after and after.get("hot_px", 0) > 0 and after["date_gap"] <= 1:
         return "A", f"Sentinel-2 saw {after['hot_px']} flaming pixels"
-    if after and before:
-        dnbr = before["nbr_core"] - after["nbr_core"]
-        if dnbr >= 0.10:
-            return "B", f"New burn scar (dNBR {dnbr:.2f})"
+    dnbr = dnbr_of(before, after)
+    if dnbr is not None and dnbr >= DNBR_BURN:
+        return "B", f"New burn scar (dNBR {dnbr:.2f})"
     if n >= 2 or conf_high:
         return "C", f"{n} satellite fire detections" + (" incl. high confidence" if conf_high else "")
     return "D", "Single satellite detection"
@@ -231,19 +304,27 @@ def main():
     last = min(date.fromisoformat(max(days)) + timedelta(days=AFTER_DAYS), date.today())
     scenes = search_scenes(max(first, date(2015, 6, 27)), last)
     print(f"{len(scenes)} Sentinel-2 acquisition dates")
-    cache = json.loads(CACHE.read_text()) if CACHE.exists() else {}
+    # Cached results only hold for the same site centre and thresholds.
+    setup = [SITE["lat"], SITE["lon"], CORE_M, CHIP_HALF_M, HOT_B12_MIN, HOT_RATIO]
+    saved = json.loads(CACHE.read_text()) if CACHE.exists() else {}
+    cache = saved["scenes"] if saved.get("setup") == setup else {}
+    lock, scene_locks = threading.Lock(), {i.id: threading.Lock() for i in scenes}
 
     def meta_for(item):
-        if item.id not in cache:
-            try:
-                cache[item.id] = render_scene(item)
-            except Exception as ex:                  # broken tile: remember and move on
-                cache[item.id] = {"scene": item.id, "usable": False, "error": str(ex)[:120]}
-            CACHE.write_text(json.dumps(cache))
-        return cache[item.id]
+        with scene_locks[item.id]:
+            if item.id not in cache:
+                try:
+                    m = render_scene(item)
+                except Exception as ex:          # not cached on disk, so the next run retries
+                    print(f"  scene failed {item.id}: {str(ex)[:120]}", flush=True)
+                    m = {"scene": item.id, "usable": False, "error": str(ex)[:120]}
+                with lock:
+                    cache[item.id] = m
+                    keep = {k: v for k, v in cache.items() if "error" not in v}
+                    CACHE.write_text(json.dumps({"setup": setup, "scenes": keep}))
+            return cache[item.id]
 
-    rows = []
-    for k, day in enumerate(days, 1):
+    def one_day(day):
         D = date.fromisoformat(day)
         after = before = None
         for it in (i for i in scenes if D <= i.datetime.date() <= D + timedelta(days=AFTER_DAYS)):
@@ -259,7 +340,7 @@ def main():
         dpts = site[site["acq_date"] == day]
         allpts = fires[fires["acq_date"] == day]
         t, why = tier(len(dpts), (dpts["confidence"].astype(str) == "high").any(), after, before)
-        rows.append({
+        return {
             "date": day, "detections": len(dpts), "max_frp": dpts["frp"].max(),
             "times": " ".join(sorted(set(dpts["acq_time"].astype(str)))),
             "satellites": " ".join(sorted(set(dpts["satellite"].astype(str)))),
@@ -268,11 +349,16 @@ def main():
             "after_date": after and after["date"], "after_true": after and after["true"],
             "after_swir": after and after["swir"], "after_bounds": after and json.dumps(after["bounds"]),
             "hot_px": after and after.get("hot_px"),
-            "dnbr": round(before["nbr_core"] - after["nbr_core"], 3) if before and after else None,
+            "dnbr": dnbr_of(before, after),
             "daily": None if args.no_daily else daily_image(day, allpts),
-        })
-        if k % 10 == 0:
-            print(f"  {k}/{len(days)}")
+        }
+
+    rows = []
+    with ThreadPoolExecutor(WORKERS) as ex:
+        for k, row in enumerate(ex.map(one_day, days), 1):
+            rows.append(row)
+            if k % 10 == 0:
+                print(f"  {k}/{len(days)}", flush=True)
 
     reg = pd.DataFrame(rows)
     if REGISTER.exists():                              # keep days outside this run's range

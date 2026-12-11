@@ -9,6 +9,7 @@ All times are UTC, which is also Gambian local time.
 from __future__ import annotations
 
 import argparse
+import time
 from datetime import date, timedelta
 
 import pandas as pd
@@ -27,8 +28,20 @@ FUTURE = DATA / "forecast_hourly.csv"
 def _call(url: str, **params) -> pd.DataFrame:
     base = {"latitude": SITE["lat"], "longitude": SITE["lon"], "hourly": ",".join(VARS),
             "wind_speed_unit": "ms", "timezone": "GMT"}
-    r = requests.get(url, params={**base, **params}, timeout=120)
-    r.raise_for_status()
+    for attempt in range(5):
+        try:
+            r = requests.get(url, params={**base, **params}, timeout=120)
+            if r.status_code != 429 and r.status_code < 500:
+                break
+            problem = f"HTTP {r.status_code}: {r.text[:200]}"
+        except requests.RequestException as e:      # dropped connection, timeout
+            problem = f"{type(e).__name__}: {e}"
+        print(f"  Open-Meteo retry {attempt + 1}: {problem}", flush=True)
+        time.sleep(15 * (attempt + 1))
+    else:
+        raise RuntimeError(f"Open-Meteo failed repeatedly: {problem}")
+    if not r.ok:
+        raise RuntimeError(f"Open-Meteo HTTP {r.status_code}: {r.text[:300]}")
     h = r.json()["hourly"]
     df = pd.DataFrame(h).rename(columns={"time": "time"})
     df["time"] = pd.to_datetime(df["time"])
