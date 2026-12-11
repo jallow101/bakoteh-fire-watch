@@ -6,6 +6,10 @@ the dumpsite. For every clear scene this computes the Normalised Burn Ratio
 flags very bright shortwave-infrared pixels that indicate active flames at
 the moment of the overpass (~11:30 local).
 
+NBR also falls when grass dries out or waste is moved, so ground only counts as
+burnt if it is inside the dump, forms a patch of MIN_PATCH_PX pixels or more, and
+a satellite detected fire at the site between the two images.
+
 Uses Microsoft Planetary Computer's free STAC catalogue (no account needed).
 
     python -m pipeline.burn_scars --start 2025-11-01
@@ -24,16 +28,17 @@ import planetary_computer
 import rasterio
 from pyproj import Transformer
 from pystac_client import Client
-from rasterio.features import shapes
+from rasterio.features import shapes, sieve
 from rasterio.warp import Resampling, reproject
 from rasterio.windows import from_bounds
 
-from .config import DATA, SITE
-from .evidence import hot_mask
+from .config import DATA, DNBR_BURN, SITE
+from .evidence import CORE_M, hot_mask
 
 CATALOG = "https://planetarycomputer.microsoft.com/api/stac/v1"
 HALF = 700                      # analysis box half-width around the site, metres
-DNBR_BURN = 0.10                # common low-severity burn threshold
+MIN_PATCH_PX = 4                # 20 m pixels, 0.16 ha; smaller specks are noise
+OUTBREAK_DAYS = 30              # scars this close together are drawn as one event
 CLEAR = {4, 5, 6, 7, 11}        # SCL: vegetation, bare, water, unclassified, snow
 
 
@@ -76,6 +81,19 @@ def scene_stats(item):
     return nbr, hot, clear.mean(), tr, crs
 
 
+def burned_mask(dn, tr):
+    """Solid patches of burnt ground inside the dump."""
+    n, m = dn.shape
+    yy, xx = np.mgrid[:n, :m]
+    core = (xx + .5 - m / 2) ** 2 + (yy + .5 - n / 2) ** 2 <= (CORE_M / abs(tr.a)) ** 2
+    return sieve(((dn > DNBR_BURN) & core).astype("uint8"), MIN_PATCH_PX).astype(bool) & core
+
+
+def site_fire_days():
+    f = pd.read_csv(DATA / "fires.csv")
+    return sorted(set(f.loc[f["at_site"].astype(str) == "True", "acq_date"].astype(str)))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--start", default=f"{date.today().year - 1}-11-01")
@@ -91,7 +109,7 @@ def main():
                    key=lambda i: i.datetime)
     print(f"{len(items)} Sentinel-2 scenes")
 
-    rows, prev, latest = [], None, None
+    rows, prev, prev_day, scars, fire_days = [], None, None, [], site_fire_days()
     for it in items:
         try:
             nbr, hot, clear_frac, tr, crs = scene_stats(it)
@@ -104,25 +122,31 @@ def main():
              "clear_frac": round(float(clear_frac), 2),
              "nbr_mean": round(float(np.nanmean(nbr)), 4), "hot_pixels": int(hot.sum())}
         if prev is not None and prev.shape == nbr.shape:
-            dn = prev - nbr
-            burned = dn > DNBR_BURN
-            r["burned_ha"] = round(float(burned.sum()) * 0.04, 2)  # 20 m pixel = 0.04 ha
-            latest = (burned, tr, crs, r["date"])
+            burned = burned_mask(prev - nbr, tr)
+            r["fire_between"] = any(prev_day <= d <= r["date"] for d in fire_days)
+            r["burned_ha"] = round(float(burned.sum()) * 0.04, 2) if r["fire_between"] else 0.0  # 20 m pixel = 0.04 ha
+            if r["burned_ha"]:
+                scars.append((burned, tr, crs, prev_day, r["date"]))
         rows.append(r)
-        prev = nbr
+        prev, prev_day = nbr, r["date"]
 
     pd.DataFrame(rows).to_csv(DATA / "s2_timeseries.csv", index=False)
-    if latest:
-        burned, tr, crs, day = latest
+    out = DATA / "burn_scar_latest.geojson"
+    out.unlink(missing_ok=True)
+    if scars:
+        _, tr, crs, since, day = scars[-1]
+        event = [s for s in scars if (date.fromisoformat(day) - date.fromisoformat(s[4])).days <= OUTBREAK_DAYS
+                 and s[0].shape == scars[-1][0].shape and s[1] == tr]
+        burned, since = np.any([s[0] for s in event], axis=0), event[0][3]
         back = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
         feats = []
         for geom, v in shapes(burned.astype("uint8"), mask=burned, transform=tr):
             geom["coordinates"] = [[list(back.transform(x, y)) for x, y in ring]
                                    for ring in geom["coordinates"]]
-            feats.append({"type": "Feature", "geometry": geom, "properties": {"date": day}})
-        (DATA / "burn_scar_latest.geojson").write_text(
+            feats.append({"type": "Feature", "geometry": geom, "properties": {"since": since, "date": day}})
+        out.write_text(
             json.dumps({"type": "FeatureCollection", "features": feats}))
-        print(f"latest burn scar ({day}): {len(feats)} patches")
+        print(f"latest burn scar ({since} to {day}): {burned.sum() * 0.04:.1f} ha in {len(feats)} patches")
 
 
 if __name__ == "__main__":

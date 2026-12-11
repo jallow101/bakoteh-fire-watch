@@ -170,7 +170,7 @@ const lastDate = D.fires && D.fires.length ? new Date(D.fires[D.fires.length - 1
     .addTo(layers.fires);
 });
 if (D.burn_scar) L.geoJSON(D.burn_scar, {style: {color: "#ffb000", weight: 1, fillColor: "#ff5a00", fillOpacity: .45}})
-  .bindTooltip(f => "Burn scar " + esc(f.feature.properties.date)).addTo(layers.scar);
+  .bindTooltip(f => "Burnt ground, " + Site.date(f.feature.properties.since, {day: "numeric", month: "short"}) + " to " + Site.date(f.feature.properties.date, {day: "numeric", month: "short", year: "numeric"})).addTo(layers.scar);
 
 // neighbourhood markers
 const placeMarkers = places.map(p => {
