@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+data/weather_hourly.csv
+data/daily_table.csv
+data/risk_model.joblib
+.env
+.venv/
+run_log.txt
+docs/evidence/sample/

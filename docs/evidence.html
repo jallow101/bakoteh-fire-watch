@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bakoteh fire evidence log</title>
+<meta name="claude:search" content="Printable evidence log of every satellite-detected fire day at a dumpsite. Each day shows before and after Sentinel-2 images, a shortwave-infrared view of flames and burn scars, and a NASA daily image for smoke, with an evidence grade. Filters by year and grade.">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: plain case file - dated, graded, every image captioned.
+   IDEA: an inspector's evidence binder, one page per incident.
+   PICTURE: four satellite images per fire day in a row.
+   COLOUR and TYPE: white paper, black ink, grade colours only on badges; Barlow.
+   LAYOUT: summary strip, filters, then one card per day; prints one card per block. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#111315);--ink:light-dark(#16181a,#eceae6);--mute:light-dark(#5d646b,#9aa0a6);--line:light-dark(#dfe2e5,#2a2f34);--card:light-dark(#fafafa,#181b1e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px);max-width:1240px;margin:auto}
+h1,h2{font-family:"Barlow Condensed",Barlow,sans-serif;margin:0;line-height:1.05}
+h1{font-size:clamp(32px,5vw,48px);text-wrap:balance}
+.mute{color:var(--mute)}.small{font-size:13px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:20px 0}
+.sum div{border-top:3px solid var(--ink);padding-top:6px}
+.sum b{display:block;font:700 34px/1 "Barlow Condensed",sans-serif}
+.tier{display:inline-grid;place-items:center;min-width:28px;height:28px;padding:0 6px;border-radius:6px;font-weight:700;color:#111}
+.tA{background:#ff3b30}.tB{background:#ff9500}.tC{background:#ffd60a}.tD{background:#aeaeb2}
+.bars{display:flex;gap:4px;align-items:flex-end;height:90px;margin-top:8px}
+.bars div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;font-size:12px}
+.bars div{max-width:90px}
+.bars i{display:block;width:100%;background:#ff6a2b;border-radius:3px 3px 0 0}
+.filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:14px 0 6px}
+select,button{font:inherit;font-size:16px;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 12px}
+a{color:#d4501a}
+</style>
+<div class="band">
+  <a href="index.html">← Back to the map</a>
+  <h1 style="margin-top:10px">Bakoteh dumpsite: satellite evidence of fire days</h1>
+  <p class="mute" id="sub"></p>
+  <div id="banner"></div>
+  <div class="sum" id="sum"></div>
+  <h2 style="font-size:20px">Fire days per year</h2>
+  <div class="bars" id="years"></div>
+  <div class="filters">
+    <select id="fy" aria-label="Year"></select>
+    <select id="ft" aria-label="Evidence grade">
+      <option value="">All grades</option><option value="A">A · flames seen</option><option value="B">B · new burn scar</option>
+      <option value="C">C · strong detection</option><option value="D">D · single detection</option>
+    </select>
+    <span class="mute" id="count"></span>
+  </div>
+  <p class="small mute">Grades: <b>A</b> Sentinel-2 saw flaming pixels on the fire day or the day after · <b>B</b> the site's burn ratio (NBR) dropped by 0.10 or more between the passes before and after · <b>C</b> two or more NASA FIRMS detections, or one high-confidence detection · <b>D</b> one low or nominal detection. Before = last clear Sentinel-2 pass up to 25 days earlier; after = first clear pass within 6 days.</p>
+</div>
+<style>
+.cards{display:grid;gap:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;break-inside:avoid}
+.card header{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.card h2{font-size:26px}
+.imgs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}
+.imgs figure{margin:0}.imgs img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;display:block;background:#0b0c0d}
+.imgs .none{aspect-ratio:1;border:1px dashed var(--line);border-radius:6px;display:grid;place-items:center;text-align:center;padding:8px}
+.imgs figcaption{font-size:13px;color:var(--mute);padding-top:3px}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:4px 16px;margin:12px 0 0;font-size:14px}
+dt{color:var(--mute)}dd{margin:0;font-weight:600}
+.more{margin:18px auto;display:block}
+@media(max-width:700px){.imgs{grid-template-columns:1fr 1fr}}
+@media print{.filters,.more,a{display:none}.card{border-color:#999}body{background:#fff;color:#000}}
+</style>
+<div class="band" style="padding-top:0">
+  <div class="cards" id="cards"></div>
+  <button class="more" id="more" hidden>Show more days</button>
+</div>
+<script src="data.js"></script>
+<script>
+{
+const D = window.BAKOTEH || {}, $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = d => new Date(d + "T12:00:00Z").toLocaleDateString("en-GB", {weekday: "short", day: "numeric", month: "long", year: "numeric", timeZone: "UTC"});
+const EV = (D.evidence || []).slice().sort((a, b) => a.date < b.date ? 1 : -1);
+if (D.sample) $("banner").innerHTML = '<p style="background:#fff2cc;color:#5a4210;padding:10px 12px;border-radius:8px">Sample data: these days and images are synthetic placeholders. Run <code>python -m pipeline.evidence</code> with real FIRMS data to fill this log.</p>';
+$("sub").textContent = EV.length ? `${EV.length} fire days from ${EV[EV.length - 1].date} to ${EV[0].date}. Generated ${D.generated || ""}.` : "No fire days yet.";
+const by = k => EV.reduce((m, e) => (m[e[k]] = (m[e[k]] || 0) + 1, m), {});
+const t = by("tier");
+$("sum").innerHTML = [["Fire days", EV.length], ["A · flames seen", t.A || 0], ["B · new burn scar", t.B || 0], ["C · strong detection", t.C || 0], ["D · single", t.D || 0]]
+  .map(([k, v]) => `<div><b>${v}</b><span class="mute">${k}</span></div>`).join("");
+const yr = EV.reduce((m, e) => (m[e.date.slice(0, 4)] = (m[e.date.slice(0, 4)] || 0) + 1, m), {});
+const ys = Object.keys(yr).sort(), ymax = Math.max(1, ...Object.values(yr));
+$("years").innerHTML = ys.map(y => `<div><span>${yr[y]}</span><i style="height:${yr[y] / ymax * 64}px"></i><span class="mute">${y}</span></div>`).join("");
+$("fy").innerHTML = '<option value="">All years</option>' + ys.slice().reverse().map(y => `<option>${y}</option>`).join("");
+const fig = (src, cap) => src ? `<figure><a href="${esc(src)}" target="_blank" rel="noopener"><img src="${esc(src)}" alt="${esc(cap)}" loading="lazy"></a><figcaption>${esc(cap)}</figcaption></figure>`
+  : `<figure><div class="none small mute">No clear satellite pass</div><figcaption>${esc(cap)}</figcaption></figure>`;
+let shown = 30;
+function render() {
+  const y = $("fy").value, g = $("ft").value, list = EV.filter(e => (!y || e.date.startsWith(y)) && (!g || e.tier === g));
+  $("count").textContent = `${list.length} day${list.length === 1 ? "" : "s"}`;
+  $("cards").innerHTML = list.slice(0, shown).map(e => `<article class="card">
+    <header><span class="tier t${esc(e.tier)}">${esc(e.tier)}</span><h2>${fmt(e.date)}</h2><span class="mute">${esc(e.evidence)}</span></header>
+    <div class="imgs">${fig(e.before_true, "Before · " + (e.before_date || "—"))}${fig(e.after_true, "After · " + (e.after_date || "—"))}${fig(e.after_swir, "SWIR · flames yellow, scar dark")}${fig(e.daily, "NASA daily · smoke · " + e.date)}</div>
+    <dl><dt>Detections</dt><dd>${esc(e.detections)}</dd><dt>Overpass times (UTC)</dt><dd>${esc(e.times)}</dd>
+    <dt>Satellites</dt><dd>${esc(e.satellites)}</dd><dt>Max fire power</dt><dd>${esc(e.max_frp)} MW</dd>
+    <dt>Burn ratio change</dt><dd>${e.dnbr != null ? esc(e.dnbr) : "—"}</dd><dt>Sentinel-2 hot pixels</dt><dd>${e.hot_px != null ? esc(e.hot_px) : "—"}</dd></dl>
+  </article>`).join("") || '<p class="mute">No days match.</p>';
+  $("more").hidden = list.length <= shown;
+}
+$("fy").addEventListener("change", () => { shown = 30; render(); });
+$("ft").addEventListener("change", () => { shown = 30; render(); });
+$("more").addEventListener("click", () => { shown += 30; render(); });
+render();
+}
+</script>
+</body>
+</html>

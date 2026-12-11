@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bakoteh Fire Watch</title>
+<meta name="claude:search" content="Satellite fire monitoring map for a city dumpsite. Shows satellite fire detections, a live wind-driven smoke plume with PM2.5 hazard zones over nearby neighbourhoods, and a 7-day burn-risk forecast. Dark map dashboard with an hour slider and fire-size scenarios.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* VOICE: calm control-room instrument; the finding first, numbers plain.
+   IDEA: a municipal hazard board - the satellite map is the board, smoke paints it.
+   PICTURE: full-height satellite map with the live plume overlay, wind arrow, fire dots.
+   COLOUR and TYPE: charcoal ground, ember orange accent, EPA PM2.5 colours for hazard only; Barlow / Barlow Condensed.
+   LAYOUT: map left, instrument panel right; stacks map-then-panel under 900px. */
+:root{color-scheme:dark;--bg:#111315;--panel:#181b1e;--line:#2a2f34;--ink:#eceae6;--mute:#9aa0a6;--ember:#ff6a2b;--ok:#3ccf6e}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.big{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;margin:0;line-height:1.05}
+h2{font-size:19px;margin:0 0 10px}
+button,input{font:inherit;color:inherit}
+button:disabled{opacity:.4;cursor:default}
+button{background:#22262a;border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-height:40px;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--ember);outline-offset:2px}
+button[aria-pressed=true]{background:var(--ember);border-color:var(--ember);color:#1a0d05;font-weight:600}
+.mute{color:var(--mute)}.small{font-size:13px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.app{display:grid;grid-template-columns:minmax(0,1fr) 400px;height:100vh}
+#map{height:100%;background:#0b0c0d}
+.panel{overflow-y:auto;border-left:1px solid var(--line);background:var(--panel)}
+.sec{padding:16px 18px;border-bottom:1px solid var(--line)}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.top h1{font-size:26px}.top h1 span{color:var(--ember)}
+.banner{background:#3a2a08;color:#ffd78a;padding:10px 18px;font-size:14px;border-bottom:1px solid #5a4210}
+.lead{font-size:26px;margin:6px 0 10px;text-wrap:balance}
+.now{display:grid;grid-template-columns:92px 1fr;gap:14px;align-items:center}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;font-size:14px}
+.stats b{font-weight:600}
+@media(max-width:900px){.app{grid-template-columns:1fr;height:auto}#map{height:62vh}.panel{border-left:0}}
+</style>
+<div class="app">
+  <div id="map" role="region" aria-label="Satellite map of the dumpsite"></div>
+  <aside class="panel">
+    <div id="banner"></div>
+    <section class="sec">
+      <div class="top"><h1>Bakoteh <span>Fire Watch</span></h1><span class="small mute" id="gen"></span></div>
+      <p class="lead big" id="lead">Loading wind…</p>
+      <div class="now">
+        <svg id="arrow" viewBox="-50 -50 100 100" width="92" height="92" aria-hidden="true"></svg>
+        <div class="stats" id="stats"></div>
+      </div>
+    </section>
+<style>
+.slider{display:flex;gap:10px;align-items:center}
+.slider input{flex:1;accent-color:var(--ember);height:40px}
+.seg{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.seg button{flex:1}
+</style>
+    <section class="sec">
+      <h2>Zones on the map</h2>
+      <div class="slider">
+        <button id="play" aria-label="Play forecast hours">▶</button>
+        <input id="hour" type="range" min="0" max="71" value="0" aria-label="Forecast hour">
+      </div>
+      <div class="small mute" id="hourlbl"></div>
+      <div class="seg" role="group" aria-label="Map zones">
+        <button data-z="now" aria-pressed="true">Smoke this hour</button>
+        <button data-z="72h">72-hour zones</button>
+        <button data-z="hot">Burn hotspots</button>
+      </div>
+      <div class="seg" role="group" aria-label="Fire size">
+        <button data-s="smoulder">Smouldering</button>
+        <button data-s="surface" aria-pressed="true">Surface fire</button>
+        <button data-s="major">Major fire</button>
+      </div>
+    </section>
+<style>
+.rows{display:grid;gap:7px}
+.row{display:grid;grid-template-columns:132px minmax(0,1fr) 62px;gap:8px;align-items:center;font-size:14px}
+.bar{height:12px;background:#24282c;border-radius:6px;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:6px}
+.row .v{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.chip{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px;vertical-align:1px}
+</style>
+    <section class="sec">
+      <h2>Smoke reaching neighbourhoods</h2>
+      <div class="rows" id="expo"></div>
+      <p class="small mute" style="margin:10px 0 0">PM2.5 added by the smoke, µg/m³, one-hour average. Colours follow the US EPA PM2.5 bands as a rough guide.</p>
+    </section>
+<style>
+.risk{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;align-items:end;height:120px}
+.risk div{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;font-size:12px}
+.risk span.b{width:100%;border-radius:5px 5px 0 0;background:var(--ember)}
+.risk .p{font-weight:600;font-size:13px}
+.drv{margin:10px 0 0;padding:0;list-style:none;font-size:14px}
+.drv li{padding:3px 0;border-top:1px solid var(--line)}
+</style>
+    <section class="sec">
+      <h2>Chance of a detected burn, next 7 days</h2>
+      <div class="risk" id="risk"></div>
+      <ul class="drv" id="drivers"></ul>
+      <p class="small mute" id="modelinfo" style="margin:8px 0 0"></p>
+    </section>
+<style>
+.leaflet-image-layer{image-rendering:auto!important}
+.fig{position:relative;height:130px}.fig svg{position:absolute;inset:0;width:100%;height:100%}
+</style>
+    <section class="sec">
+      <h2>Fire days at the dumpsite per month</h2>
+      <div class="fig"><svg id="hist"></svg></div>
+      <p class="small mute" id="histinfo" style="margin:6px 0 0"></p>
+    </section>
+<style>
+.tog{display:flex;flex-wrap:wrap;gap:6px}
+textarea{width:100%;height:120px;background:#0e1012;color:var(--ink);border:1px solid var(--line);border-radius:8px;font:12px/1.4 ui-monospace,monospace;padding:8px;margin-top:8px}
+details summary{cursor:pointer;font-weight:600;min-height:32px}
+details p{font-size:14px;color:#c9cdd1}
+</style>
+<style>
+.evbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+select{font:inherit;color:inherit;background:#22262a;border:1px solid var(--line);border-radius:8px;min-height:40px;padding:0 10px;font-size:16px}
+.evlist{max-height:280px;overflow-y:auto;border:1px solid var(--line);border-radius:8px}
+.ev{display:grid;grid-template-columns:28px 1fr auto;gap:8px;align-items:center;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;min-height:44px}
+.ev[aria-pressed=true]{background:#2b2118;color:var(--ink);font-weight:400}
+.tier{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:6px;font-weight:700;font-size:13px;color:#111}
+.tA{background:#ff3b30}.tB{background:#ff9500}.tC{background:#ffd60a}.tD{background:#8e8e93}
+.shots{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}
+.shots figure{margin:0}.shots img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:6px;background:#0b0c0d;display:block;cursor:zoom-in}
+.shots figcaption{font-size:12px;color:var(--mute);padding-top:2px}
+#lightbox{position:fixed;inset:0;background:rgba(0,0,0,.88);display:none;place-items:center;z-index:2000;padding:16px}
+#lightbox img{max-width:min(92vw,900px);max-height:88vh;border-radius:8px}
+</style>
+    <section class="sec">
+      <h2>Fire days: satellite evidence</h2>
+      <div class="evbar">
+        <select id="evyear" aria-label="Year"></select>
+        <span class="small mute" id="evcount"></span>
+        <a href="evidence.html" style="color:var(--ember);margin-left:auto">Full evidence log</a>
+      </div>
+      <div class="small mute" style="margin-bottom:8px"><span class="tier tA">A</span> flames seen · <span class="tier tB">B</span> new burn scar · <span class="tier tC">C</span> strong detection · <span class="tier tD">D</span> single detection</div>
+      <div class="evlist" id="evlist"></div>
+      <div id="evdetail"></div>
+    </section>
+    <section class="sec">
+      <h2>Map layers</h2>
+      <div class="tog">
+        <button data-l="plume" aria-pressed="true">Smoke plume</button>
+        <button data-l="fires" aria-pressed="true">Satellite fires</button>
+        <button data-l="places" aria-pressed="true">Neighbourhoods</button>
+        <button data-l="scar" aria-pressed="true">Burn scar</button>
+      </div>
+      <div class="tog" style="margin-top:10px">
+        <button id="edit" aria-pressed="false">Move site & places</button>
+        <button id="copy">Copy coordinates</button>
+      </div>
+      <textarea id="cfg" readonly hidden aria-label="Coordinates for pipeline/config.py"></textarea>
+    </section>
+    <section class="sec">
+      <details>
+        <summary>How this works and its limits</summary>
+        <p><b>Fires</b> are NASA FIRMS hot-spot detections (VIIRS 375 m, MODIS 1 km), about four satellite passes a day. Small smouldering fires and fires between passes are missed, so “detected burn” undercounts real burning.</p>
+        <p><b>Smoke</b> is a Gaussian plume: wind from Open-Meteo, stability from wind, sunshine and cloud, PM2.5 from an assumed burn rate × emission factor. Flat ground, steady wind for the hour. Use it for direction and rough severity, not as a measurement.</p>
+        <p><b>Burn risk</b> is a gradient-boosted model trained on past fire days and weather (dryness, humidity, heat, wind, Harmattan, recent fires), validated on the most recent year it never saw.</p>
+        <p><b>Burn scars</b> come from Sentinel-2 NBR change inside the site, when the pipeline is run with <code>--scars</code>.</p>
+      </details>
+    </section>
+  </aside>
+</div>
+<div id="lightbox" role="dialog" aria-label="Enlarged image"><img alt=""></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="plume.js"></script>
+<script src="data.js"></script>
+<script>
+{
+const D = window.BAKOTEH || {};
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $ = id => document.getElementById(id);
+const COLORS = ["#00e400","#ffff00","#ff7e00","#ff0000","#8f3f97","#7e0023"];
+const BANDS = (D.smoke && D.smoke.bands) || [[9,"Good"],[35.4,"Moderate"],[55.4,"Unhealthy for sensitive groups"],[125.4,"Unhealthy"],[225.4,"Very unhealthy"],[1e9,"Hazardous"]];
+const bandIdx = c => BANDS.findIndex(b => c <= b[0]);
+const SM = D.smoke || {ef_g_per_kg:9.8, burn_rates:{smoulder:150,surface:600,major:2500}, height_m:8, radius_m:120};
+const site = {...(D.site || {lat:13.4385, lon:-16.6985, name:"Bakoteh dumpsite"})};
+const places = (D.neighbourhoods || []).map(p => ({...p}));
+const COMPASS = ["north","north-north-east","north-east","east-north-east","east","east-south-east","south-east","south-south-east","south","south-south-west","south-west","west-south-west","west","west-north-west","north-west","north-north-west"];
+const compass = deg => COMPASS[Math.round(((deg % 360) + 360) % 360 / 22.5) % 16];
+let scenario = "surface", hours = [], hi = 0, wxSource = "";
+
+if (D.sample) $("banner").innerHTML = '<div class="banner"><b>Sample data.</b> Fires, history and risk below are synthetic so you can try the tool. Run the pipeline with your FIRMS key to replace them. Wind is live when the page can reach Open-Meteo.</div>';
+$("gen").textContent = D.generated ? "Data " + D.generated : "";
+
+// ---- map
+const map = L.map("map", {zoomControl: true}).setView([site.lat, site.lon], 15);
+L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+  {maxZoom: 19, attribution: "Imagery © Esri, Maxar, Earthstar Geographics"}).addTo(map);
+L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+  {maxZoom: 19, opacity: .8}).addTo(map);
+
+const layers = {plume: L.layerGroup().addTo(map), fires: L.layerGroup().addTo(map),
+                places: L.layerGroup().addTo(map), scar: L.layerGroup().addTo(map)};
+const siteIcon = L.divIcon({className: "", html: '<div style="width:22px;height:22px;border-radius:50%;background:#ff6a2b;border:3px solid #fff;box-shadow:0 0 0 4px rgba(255,106,43,.35)"></div>', iconSize: [22,22], iconAnchor: [11,11]});
+const siteMarker = L.marker([site.lat, site.lon], {icon: siteIcon, draggable: false, title: site.name}).addTo(map);
+const siteRing = L.circle([site.lat, site.lon], {radius: Math.sqrt((site.area_ha||18)*1e4/Math.PI), color: "#ff6a2b", weight: 2, fill: false, dashArray: "6 6"}).addTo(map);
+siteMarker.bindTooltip("Dumpsite (~" + (site.area_ha||18) + " ha)");
+siteMarker.on("drag", e => { const p = e.target.getLatLng(); site.lat = p.lat; site.lon = p.lng; siteRing.setLatLng(p); });
+siteMarker.on("dragend", () => { draw(); writeCfg(); });
+
+// legend
+const legend = L.control({position: "bottomleft"});
+let legendEl = null;
+legend.onAdd = () => { const d = legendEl = L.DomUtil.create("div");
+  d.style.cssText = "background:rgba(17,19,21,.88);color:#eceae6;padding:8px 10px;border-radius:8px;font:12px/1.5 Barlow,sans-serif";
+  const short = innerWidth < 600;
+  d.innerHTML = "<b>PM2.5 µg/m³</b><br>" + BANDS.map((b,i) => `<span class="chip" style="background:${COLORS[i]}"></span>${b[0] >= 1e8 ? "225+" : "≤" + b[0]}${short ? "" : " " + esc(b[1])}`).join("<br>");
+  return d; };
+legend.addTo(map);
+setTimeout(() => zmode === "now" && plumeLegend(), 0);
+
+// fires
+const lastDate = D.fires && D.fires.length ? new Date(D.fires[D.fires.length - 1].date) : new Date();
+(D.fires || []).forEach(f => {
+  const age = (lastDate - new Date(f.date)) / 864e5;
+  const col = age <= 7 ? "#ff2d2d" : age <= 30 ? "#ff9d2b" : "#ffe14d";
+  L.circleMarker([f.lat, f.lon], {radius: 3 + Math.min(5, (f.frp || 1) / 3), color: "#000", weight: 1, fillColor: col, fillOpacity: .9})
+    .bindPopup(`<b>${esc(f.date)} ${esc(f.time)} UTC</b><br>Satellite ${esc(f.sat)} · FRP ${esc(f.frp)} MW<br>Confidence ${esc(f.conf)}${f.site ? `<br><b>At the dumpsite</b><br><a href="#" data-evd="${esc(f.date)}" style="color:#ff6a2b">Show satellite evidence</a>` : ""}`)
+    .addTo(layers.fires);
+});
+if (D.burn_scar) L.geoJSON(D.burn_scar, {style: {color: "#ffb000", weight: 1, fillColor: "#ff5a00", fillOpacity: .45}})
+  .bindTooltip(f => "Burn scar " + esc(f.feature.properties.date)).addTo(layers.scar);
+
+// neighbourhood markers
+const placeMarkers = places.map(p => {
+  const icon = L.divIcon({className: "", iconSize: null, html: `<div style="transform:translate(-50%,-50%);white-space:nowrap;background:rgba(17,19,21,.85);color:#fff;font:600 12px Barlow,sans-serif;padding:3px 7px;border-radius:12px;border:1px solid ${p.sensitive ? "#ffd78a" : "#555"}">${esc(p.name)}</div>`});
+  const m = L.marker([p.lat, p.lon], {icon, draggable: false, keyboard: false}).addTo(layers.places);
+  m.on("dragend", e => { const q = e.target.getLatLng(); p.lat = q.lat; p.lon = q.lng; draw(); writeCfg(); });
+  return m;
+});
+
+// plume overlay
+const N = 320, HALF = 4000;
+const cv = document.createElement("canvas"); cv.width = cv.height = N;
+let overlay = null, centre = null;
+function drawPlume(w) {
+  const ctx = cv.getContext("2d"), img = ctx.createImageData(N, N);
+  const q = Plume.emission(SM.burn_rates[scenario], SM.ef_g_per_kg), cls = Plume.stability(w.ws, w.sw, w.cc);
+  const rgb = COLORS.map(h => [1,3,5].map(i => parseInt(h.slice(i, i + 2), 16)));
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const dx = (i + .5) / N * 2 * HALF - HALF, dy = HALF - (j + .5) / N * 2 * HALF;
+    const c = Plume.conc(dx, dy, w.wd, w.ws, cls, q, SM.height_m, SM.radius_m);
+    if (c < 2) continue;
+    const b = bandIdx(c), k = (j * N + i) * 4, a = b === 0 ? Math.min(90, c * 10) : 120 + b * 22;
+    img.data[k] = rgb[b][0]; img.data[k+1] = rgb[b][1]; img.data[k+2] = rgb[b][2]; img.data[k+3] = a;
+  }
+  ctx.putImageData(img, 0, 0);
+  setOverlay(cv, HALF);
+  const to = (w.wd + 180) * Math.PI / 180, len = 2500;
+  const end = [site.lat + len * Math.cos(to) / 111320, site.lon + len * Math.sin(to) / (111320 * Math.cos(site.lat * Math.PI / 180))];
+  if (centre) layers.plume.removeLayer(centre);
+  centre = L.polyline([[site.lat, site.lon], end], {color: "#fff", weight: 2, dashArray: "4 8", opacity: .8}).addTo(layers.plume);
+  return {q, cls};
+}
+
+function setOverlay(canvas, half) {
+  const dLat = half / 111320, dLon = half / (111320 * Math.cos(site.lat * Math.PI / 180));
+  const bounds = [[site.lat - dLat, site.lon - dLon], [site.lat + dLat, site.lon + dLon]];
+  if (overlay) layers.plume.removeLayer(overlay);
+  if (centre) { layers.plume.removeLayer(centre); centre = null; }
+  overlay = L.imageOverlay(canvas.toDataURL(), bounds, {opacity: .8, interactive: false}).addTo(layers.plume);
+}
+function paintGrid(n, fn) {       // fn(i,j) -> [r,g,b,a] or null
+  const c = document.createElement("canvas"); c.width = c.height = n;
+  const ctx = c.getContext("2d"), img = ctx.createImageData(n, n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const v = fn(i, j); if (!v) continue;
+    const k = (j * n + i) * 4; img.data[k] = v[0]; img.data[k+1] = v[1]; img.data[k+2] = v[2]; img.data[k+3] = v[3]; }
+  ctx.putImageData(img, 0, 0); return c;
+}
+// 72-hour zones: hours each cell would sit above 35.4 ug/m3 if the fire burned throughout
+const ZONES = [[1, "1–2 h", [255,225,77]], [3, "3–6 h", [255,140,26]], [7, "7–12 h", [232,38,27]], [13, "13 h +", [143,63,151]]];
+let fpCache = null;
+function footprint() {
+  const key = scenario + site.lat.toFixed(5) + site.lon.toFixed(5) + hours.length + (hours[0] || {}).t;
+  if (fpCache && fpCache.key === key) return fpCache;
+  const n = 200, half = 4000, q = Plume.emission(SM.burn_rates[scenario], SM.ef_g_per_kg), cnt = new Uint16Array(n * n);
+  for (const w of hours) { const cls = Plume.stability(w.ws, w.sw, w.cc);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const dx = (i + .5) / n * 2 * half - half, dy = half - (j + .5) / n * 2 * half;
+      if (Plume.conc(dx, dy, w.wd, w.ws, cls, q, SM.height_m, SM.radius_m) > 35.4) cnt[j * n + i]++; } }
+  const per = places.map(p => { const [dx, dy] = offset(p); let h = 0;
+    for (const w of hours) if (Plume.conc(dx, dy, w.wd, w.ws, Plume.stability(w.ws, w.sw, w.cc), q, SM.height_m, SM.radius_m) > 35.4) h++;
+    return {p, h}; }).sort((a, b) => b.h - a.h);
+  return fpCache = {key, n, half, cnt, per};
+}
+function drawFootprint() {
+  const f = footprint();
+  setOverlay(paintGrid(f.n, (i, j) => { const h = f.cnt[j * f.n + i]; if (!h) return null;
+    const z = ZONES.filter(z => h >= z[0]).pop(); return [...z[2], 150]; }), f.half);
+  const top = f.per[0];
+  $("lead").textContent = top && top.h ? `Next ${hours.length} h: ${top.p.name} would sit in unhealthy smoke for ${top.h} h if the dump burned` : `Next ${hours.length} h: winds keep a burning dump's smoke off the listed neighbourhoods`;
+  $("expo").innerHTML = f.per.map(({p, h}) => { const z = ZONES.filter(z => h >= z[0]).pop();
+    return `<div class="row"><span>${p.sensitive ? "★ " : ""}${esc(p.name)}</span><div class="bar"><i style="width:${Math.min(100, h / Math.max(12, f.per[0].h) * 100)}%;background:rgb(${z ? z[2] : [80,80,80]})"></i></div><span class="v">${h} h</span></div>`; }).join("") +
+    `<div class="small mute">Hours above 35 µg/m³ in the next ${hours.length} h if the fire burned the whole time.</div>`;
+  setLegend("Hours of unhealthy smoke (next " + hours.length + " h)", ZONES.map(z => [`rgb(${z[2]})`, z[1]]));
+}
+// Burn hotspots: density of all satellite detections at the site
+function drawHot() {
+  const pts = D.site_points || [], n = 150, half = 1300, cell = 2 * half / n, grid = new Float32Array(n * n);
+  pts.forEach(([la, lo]) => { const [dx, dy] = offset({lat: la, lon: lo});
+    const i = Math.floor((dx + half) / cell), j = Math.floor((half - dy) / cell);
+    if (i >= 0 && j >= 0 && i < n && j < n) grid[j * n + i]++; });
+  const sig = 110 / cell, r = Math.ceil(sig * 3), ker = [];
+  for (let k = -r; k <= r; k++) ker.push(Math.exp(-k * k / (2 * sig * sig)));
+  const tmp = new Float32Array(n * n), out = new Float32Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { let s = 0; for (let k = -r; k <= r; k++) { const ii = i + k; if (ii >= 0 && ii < n) s += grid[j * n + ii] * ker[k + r]; } tmp[j * n + i] = s; }
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { let s = 0; for (let k = -r; k <= r; k++) { const jj = j + k; if (jj >= 0 && jj < n) s += tmp[jj * n + i] * ker[k + r]; } out[j * n + i] = s; }
+  const mx = Math.max(1e-9, ...out), RAMP = [[255,240,120],[255,170,40],[240,70,30],[160,20,60]];
+  setOverlay(paintGrid(n, (i, j) => { const v = out[j * n + i] / mx; if (v < .08) return null;
+    const c = RAMP[Math.min(3, Math.floor(v * 4))]; return [...c, 90 + v * 140]; }), half);
+  const yrs = pts.length ? pts[0][2].slice(0, 4) : "";
+  $("lead").textContent = pts.length ? `${pts.length} satellite fire detections at the site since ${yrs}; the hottest patches are shaded red` : "No fire detections at the site yet";
+  $("expo").innerHTML = '<div class="small mute">Switch to “Smoke this hour” or “72-hour zones” to see which neighbourhoods are affected.</div>';
+  setLegend("Where fires are detected most", [["rgb(255,240,120)", "occasional"], ["rgb(255,170,40)", "frequent"], ["rgb(240,70,30)", "very frequent"], ["rgb(160,20,60)", "hottest spot"]]);
+}
+function setLegend(title, items) {
+  if (!legendEl) return;
+  legendEl.innerHTML = `<b>${esc(title)}</b><br>` + items.map(([c, t]) => `<span class="chip" style="background:${c}"></span>${esc(t)}`).join("<br>");
+}
+const plumeLegend = () => setLegend("PM2.5 µg/m³ from smoke", BANDS.map((b, i) => [COLORS[i], (b[0] >= 1e8 ? "225+" : "≤" + b[0]) + (innerWidth < 600 ? "" : " " + b[1])]));
+let zmode = "now";
+function offset(p) { return [(p.lon - site.lon) * 111320 * Math.cos(site.lat * Math.PI / 180), (p.lat - site.lat) * 111320]; }
+
+function draw() {
+  if (zmode === "hot") { drawHot(); return; }
+  if (!hours.length) return;
+  const w = hours[hi];
+  if (zmode === "72h") { drawFootprint(); showWind(w); return; }
+  plumeLegend();
+  const {q, cls} = drawPlume(w);
+  const ex = places.map(p => { const [dx, dy] = offset(p); return {p, c: Plume.conc(dx, dy, w.wd, w.ws, cls, q, SM.height_m, SM.radius_m)}; })
+    .sort((a, b) => b.c - a.c);
+  const top = ex[0];
+  $("lead").textContent = top && top.c >= 9
+    ? `Smoke would drift ${compass(w.wd + 180)} over ${top.p.name}`
+    : `Smoke would drift ${compass(w.wd + 180)}, mostly missing the listed neighbourhoods`;
+  showWind(w, cls);
+  const max = Math.max(60, ...ex.map(e => e.c));
+  $("expo").innerHTML = ex.map(({p, c}) => { const b = bandIdx(c);
+    return `<div class="row"><span>${p.sensitive ? "★ " : ""}${esc(p.name)}</span><div class="bar"><i style="width:${Math.min(100, Math.log1p(c) / Math.log1p(max) * 100).toFixed(1)}%;background:${COLORS[b]}"></i></div><span class="v">${c < 1 ? "<1" : Math.round(c)}</span></div>`; }).join("") +
+    `<div class="small mute">★ children's village / sensitive site. Places are approximate until moved onto the imagery.</div>`;
+}
+function showWind(w, cls) {
+  cls = cls || Plume.stability(w.ws, w.sw, w.cc);
+  const t = new Date(w.t + ":00Z");
+  $("hourlbl").textContent = t.toLocaleString("en-GB", {weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC"}) + " GMT · wind " + wxSource;
+  $("stats").innerHTML = [
+    ["Wind from", compass(w.wd) + " " + Math.round(w.wd) + "°"], ["Speed", w.ws.toFixed(1) + " m/s"],
+    ["Air", Plume.NAMES[cls] + " (" + cls + ")"], ["Temp · RH", Math.round(w.temp) + "°C · " + Math.round(w.rh) + "%"]
+  ].map(([k, v]) => `<span class="mute">${k}</span><b>${esc(v)}</b>`).join("");
+  $("arrow").innerHTML = `<circle r="46" fill="#1f2327" stroke="#2a2f34"/><text y="-33" text-anchor="middle" fill="#9aa0a6" font-size="11">N</text>
+    <g transform="rotate(${(w.wd + 180) % 360})"><path d="M0,-34 L12,-8 L4,-10 L4,30 L-4,30 L-4,-10 L-12,-8 Z" fill="#ff6a2b"/></g>`;
+}
+
+// ---- risk
+function drawRisk() {
+  const r = D.risk || [];
+  if (!r.length) { $("risk").innerHTML = '<p class="mute small">Run the pipeline to produce the forecast.</p>'; return; }
+  $("risk").innerHTML = r.map(d => { const day = new Date(d.date + "T12:00:00Z").toLocaleDateString("en-GB", {weekday: "short", timeZone: "UTC"});
+    return `<div><span class="p">${Math.round(d.p * 100)}%</span><span class="b" style="height:${Math.max(3, d.p * 80)}px;opacity:${.45 + d.p * .55}"></span><span class="mute">${day}</span></div>`; }).join("");
+  const best = r.reduce((a, b) => b.p > a.p ? b : a);
+  const bday = new Date(best.date + "T12:00:00Z").toLocaleDateString("en-GB", {weekday: "long", day: "numeric", month: "short", timeZone: "UTC"});
+  $("drivers").innerHTML = `<li><b>Highest: ${esc(bday)}, ${Math.round(best.p * 100)}%</b></li>` + (best.drivers || []).map(x => `<li>${esc(x)}</li>`).join("");
+  const m = D.model;
+  $("modelinfo").textContent = !m ? "" : m.kind === "model"
+    ? `Model tested on ${m.test_period}: ROC-AUC ${m.roc_auc}, PR-AUC ${m.pr_auc} (fire on ${Math.round(m.test_base_rate * 100)}% of days). A weather-only rule scored ${m.heuristic_roc_auc}.`
+    : `Weather rule, not a trained model yet: ${m.reason}.`;
+}
+
+// ---- history
+function drawHist() {
+  const s = $("hist"), m = (D.monthly || []).slice(-36);
+  const go = () => { const W = s.clientWidth, H = s.clientHeight; if (!m.length) { s.innerHTML = ""; return; }
+    const mx = Math.max(1, ...m.map(d => d.days)), bw = W / m.length;
+    s.innerHTML = m.map((d, i) => { const h = d.days / mx * (H - 22);
+      return `<rect x="${i * bw + 1}" y="${H - 16 - h}" width="${Math.max(1, bw - 2)}" height="${h}" rx="2" fill="${d.m.slice(5) >= "11" || d.m.slice(5) <= "05" ? "#ff6a2b" : "#7a8088"}"><title>${esc(d.m)}: ${d.days} fire days</title></rect>`; }).join("") +
+      m.map((d, i) => d.m.endsWith("-01") ? `<text x="${i * bw}" y="${H - 3}" fill="#9aa0a6" font-size="11">${esc(d.m.slice(0, 4))}</text>` : "").join("") +
+      `<text x="${W}" y="11" text-anchor="end" fill="#9aa0a6" font-size="11">max ${mx}</text>`; };
+  const ro = new ResizeObserver(go); ro.observe(s);
+  const tot = m.reduce((a, d) => a + d.days, 0);
+  $("histinfo").textContent = m.length ? `${tot} fire days in the last ${m.length} months. Orange = dry season (Nov–May).` : "No history yet.";
+}
+
+map.on("popupopen", ev => { const a = ev.popup.getElement().querySelector("[data-evd]");
+  if (a) a.addEventListener("click", e => { e.preventDefault(); evShow(a.dataset.evd); $("evdetail").scrollIntoView({behavior: "smooth", block: "nearest"}); }); });
+// ---- zone mode
+document.querySelectorAll("[data-z]").forEach(b => b.addEventListener("click", () => {
+  zmode = b.dataset.z; document.querySelectorAll("[data-z]").forEach(x => x.setAttribute("aria-pressed", x === b));
+  $("hour").disabled = $("play").disabled = zmode !== "now";
+  $("lead").textContent = zmode === "72h" ? "Working out 72-hour zones…" : $("lead").textContent;
+  setTimeout(draw, 20); }));
+
+// ---- evidence viewer
+const EVD = (D.evidence || []).slice().sort((a, b) => a.date < b.date ? 1 : -1);
+const evLayer = L.layerGroup().addTo(map);
+let evSel = null, evImg = "after_true";
+const years = [...new Set(EVD.map(e => e.date.slice(0, 4)))];
+$("evyear").innerHTML = '<option value="">All years</option>' + years.map(y => `<option>${y}</option>`).join("");
+function evRender() {
+  const y = $("evyear").value, list = EVD.filter(e => !y || e.date.startsWith(y));
+  $("evcount").textContent = `${list.length} fire day${list.length === 1 ? "" : "s"}`;
+  $("evlist").innerHTML = list.length ? list.map(e => `<button class="ev" data-d="${esc(e.date)}" aria-pressed="${evSel === e.date}"><span class="tier t${esc(e.tier)}">${esc(e.tier)}</span><span>${new Date(e.date + "T12:00:00Z").toLocaleDateString("en-GB", {day: "numeric", month: "short", year: "numeric", timeZone: "UTC"})}<br><span class="small mute">${esc(e.evidence)}</span></span><span class="small mute">${esc(e.detections)}×</span></button>`).join("")
+    : '<p class="small mute" style="padding:10px">No evidence yet. Run <code>python -m pipeline.evidence</code>.</p>';
+}
+function evShow(date) {
+  const e = EVD.find(x => x.date === date);
+  if (!e) { $("evdetail").innerHTML = `<p class="small mute">No evidence record for ${esc(date)} yet. Run <code>python -m pipeline.evidence</code>.</p>`; return; }
+  map.removeLayer(layers.fires); document.querySelector("[data-l=fires]").setAttribute("aria-pressed", false);
+  evSel = date; evRender();
+  const fig = (src, cap) => src ? `<figure><img src="${esc(src)}" alt="${esc(cap)}" loading="lazy"><figcaption>${esc(cap)}</figcaption></figure>` : `<figure><div style="aspect-ratio:1;border:1px dashed var(--line);border-radius:6px;display:grid;place-items:center" class="small mute">No clear image</div><figcaption>${esc(cap)}</figcaption></figure>`;
+  $("evdetail").innerHTML = `<div class="shots">
+    ${fig(e.before_true, "Before · " + (e.before_date || "none within 25 days"))}
+    ${fig(e.after_true, "After · " + (e.after_date || "none within 6 days"))}
+    ${fig(e.after_swir, "SWIR: flames yellow, scar dark")}
+    ${fig(e.daily, "NASA daily image, smoke · " + e.date)}</div>
+    <p class="small" style="margin:8px 0">${esc(e.detections)} detection(s) at ${esc(e.times)} UTC by ${esc(e.satellites)} · max FRP ${esc(e.max_frp)} MW${e.dnbr != null ? " · dNBR " + esc(e.dnbr) : ""}</p>
+    ${e.after_bounds ? '<div class="tog"><button data-im="after_true">Put photo on map</button><button data-im="after_swir">Put SWIR on map</button><button data-im="">Clear</button></div>' : ""}`;
+  evLayer.clearLayers();
+  (D.site_points || []).filter(p => p[2] === date).forEach(p =>
+    L.circleMarker([p[0], p[1]], {radius: 9, color: "#fff", weight: 3, fillColor: "#ff2d2d", fillOpacity: .9})
+      .bindTooltip("Fire pixel " + esc(date)).addTo(evLayer));
+  if (e.after_bounds) { placeImg(e); map.flyToBounds(e.after_bounds, {duration: .6}); }
+  else map.flyTo([site.lat, site.lon], 16, {duration: .6});
+  $("evdetail").querySelectorAll("[data-im]").forEach(b => b.addEventListener("click", () => { evImg = b.dataset.im; placeImg(e); }));
+}
+let evOverlay = null;
+function placeImg(e) {
+  if (evOverlay) { map.removeLayer(evOverlay); evOverlay = null; }
+  if (evImg && e[evImg] && e.after_bounds) evOverlay = L.imageOverlay(e[evImg], e.after_bounds, {opacity: .95}).addTo(map);
+}
+$("evyear").addEventListener("change", evRender);
+$("evlist").addEventListener("click", ev => { const b = ev.target.closest("[data-d]"); if (b) evShow(b.dataset.d); });
+$("evdetail").addEventListener("click", ev => { if (ev.target.tagName === "IMG") { $("lightbox").querySelector("img").src = ev.target.src; $("lightbox").style.display = "grid"; } });
+$("lightbox").addEventListener("click", () => $("lightbox").style.display = "none");
+document.addEventListener("keydown", ev => { if (ev.key === "Escape") $("lightbox").style.display = "none"; });
+evRender();
+
+// ---- controls
+$("hour").addEventListener("input", e => { hi = +e.target.value; draw(); });
+let timer = null;
+$("play").addEventListener("click", () => {
+  if (timer) { clearInterval(timer); timer = null; $("play").textContent = "▶"; return; }
+  $("play").textContent = "❚❚";
+  timer = setInterval(() => { hi = (hi + 1) % hours.length; $("hour").value = hi; draw(); }, 450);
+});
+document.querySelectorAll("[data-s]").forEach(b => b.addEventListener("click", () => {
+  scenario = b.dataset.s; document.querySelectorAll("[data-s]").forEach(x => x.setAttribute("aria-pressed", x === b)); draw(); }));
+document.querySelectorAll("[data-l]").forEach(b => b.addEventListener("click", () => {
+  const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", on);
+  on ? layers[b.dataset.l].addTo(map) : map.removeLayer(layers[b.dataset.l]); }));
+$("edit").addEventListener("click", () => {
+  const on = $("edit").getAttribute("aria-pressed") !== "true"; $("edit").setAttribute("aria-pressed", on);
+  fpCache = null;
+  [siteMarker, ...placeMarkers].forEach(m => on ? m.dragging.enable() : m.dragging.disable());
+  $("cfg").hidden = !on; writeCfg(); });
+function writeCfg() {
+  const f = v => v.toFixed(5);
+  $("cfg").value = `SITE["lat"], SITE["lon"] = ${f(site.lat)}, ${f(site.lon)}\n\nNEIGHBOURHOODS = [\n` +
+    places.map(p => `    {"name": "${p.name}", "lat": ${f(p.lat)}, "lon": ${f(p.lon)}, "sensitive": ${p.sensitive ? "True" : "False"}},`).join("\n") + "\n]";
+}
+$("copy").addEventListener("click", async () => { writeCfg(); $("cfg").hidden = false;
+  try { await navigator.clipboard.writeText($("cfg").value); $("copy").textContent = "Copied"; } catch (e) { $("cfg").select(); $("copy").textContent = "Select and copy"; }
+  setTimeout(() => $("copy").textContent = "Copy coordinates", 1800); });
+
+// ---- weather: live from Open-Meteo, else the pipeline's forecast
+function setHours(h, src) {
+  const nowKey = new Date().toISOString().slice(0, 13);
+  let start = h.findIndex(x => x.t.slice(0, 13) >= nowKey); if (start < 0) start = 0;
+  hours = h.slice(start, start + 72); wxSource = src;
+  $("hour").max = Math.max(0, hours.length - 1); hi = 0; $("hour").value = 0; draw();
+}
+const url = `https://api.open-meteo.com/v1/forecast?latitude=${site.lat}&longitude=${site.lon}&hourly=wind_speed_10m,wind_direction_10m,shortwave_radiation,cloud_cover,temperature_2m,relative_humidity_2m&wind_speed_unit=ms&timezone=GMT&forecast_days=4`;
+fetch(url).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(j => {
+  const h = j.hourly;
+  setHours(h.time.map((t, i) => ({t, ws: h.wind_speed_10m[i], wd: h.wind_direction_10m[i], sw: h.shortwave_radiation[i], cc: h.cloud_cover[i], temp: h.temperature_2m[i], rh: h.relative_humidity_2m[i]})), "live (Open-Meteo)");
+}).catch(() => {
+  if (D.hourly && D.hourly.length) setHours(D.hourly, D.sample ? "from sample data" : "from last pipeline run");
+  else $("lead").textContent = "No wind data available";
+});
+
+if (!D.burn_scar) { const b = document.querySelector('[data-l=scar]'); b.disabled = true; b.setAttribute("aria-pressed", false); b.title = "Run the pipeline with --scars"; }
+drawRisk(); drawHist();
+}
+</script>
+</body>
+</html>
