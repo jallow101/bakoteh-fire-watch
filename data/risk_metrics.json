@@ -5,9 +5,9 @@
   "kind": "model",
   "test_period": "2026-01-01 to 2026-12-10",
   "test_fire_days": 6,
-  "roc_auc": 0.705,
-  "pr_auc": 0.067,
-  "brier": 0.0171,
+  "roc_auc": 0.694,
+  "pr_auc": 0.061,
+  "brier": 0.017,
   "heuristic_roc_auc": 0.504,
   "test_base_rate": 0.0174
 }
