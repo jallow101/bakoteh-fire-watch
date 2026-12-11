@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 
 import pandas as pd
 
+from . import meteosat
 from .config import (BURN_RATES, DATA, DNBR_BURN, DOCS, FENCE, FIRMS_BBOX, HEAVY_FRP_MW, HEAVY_PASSES, HISTORY_START, HOT_B12_MIN,
                      HOT_RATIO, NEIGHBOURHOODS, POP_YEAR, PM25_BANDS, PM25_EF_G_PER_KG,
                      SITE, SITE_MATCH_M, SOURCE_HEIGHT_M, SOURCE_RADIUS_M)
@@ -32,6 +33,9 @@ DOWNLOADS = [
         "tier": "evidence grade A to D (N: reported by people only)", "detections, max_frp": "number and strongest fire power, MW",
         "before_date, after_date": "dates of the Sentinel-2 images", "hot_px": "burning 20 m pixels in the after image",
         "dnbr": "fall in burn ratio between the two images", "night_warmer_c": "how much warmer the dump was than the land around it, in the night heat image (degrees C)"}),
+    ("meteosat_frp.csv", "Meteosat alert (one pixel, one time)", {
+        "time": "GMT time the satellite scanned the dump", "latitude, longitude": "centre of the 1 km pixel", "frp, frp_error": "fire power and its uncertainty, MW",
+        "confidence": "0 to 100; the site uses 30 and above", "fence_m": "metres from the pixel's centre to the fence"}),
     ("smoke_days.csv", "fire day", {
         "passes": "separate satellite passes that saw fire", "heavy": "heavy smoke likely (estimate)",
         "people_peak, people_peak_hour": "residents above 35 ug/m3 in the worst hour, and which hour (modelled)",
@@ -142,11 +146,17 @@ def main():
                    "temp": r.temperature_2m, "rh": r.relative_humidity_2m}
                   for r in fc.itertuples()]
 
+    met = None
+    if meteosat.STATE.exists() and not args.sample:
+        met = {**json.loads(meteosat.STATE.read_text()), "events": meteosat.events(meteosat.load())}
+        for e in met["events"]:                              # only pictures that were saved
+            e["frames"] = [f for f in e["frames"] if (DOCS / f["src"]).exists()]
+
     bundle = {
         "generated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "sample": args.sample,
         "site": {**SITE, "fence": FENCE}, "match_m": SITE_MATCH_M,
-        "settings": json.loads((DATA / "site.json").read_text(encoding="utf-8")), "flames": flames,
+        "settings": json.loads((DATA / "site.json").read_text(encoding="utf-8")), "flames": flames, "meteosat": met,
         "neighbourhoods": NEIGHBOURHOODS,
         "smoke": {"ef_g_per_kg": PM25_EF_G_PER_KG, "burn_rates": BURN_RATES,
                   "height_m": SOURCE_HEIGHT_M, "radius_m": SOURCE_RADIUS_M,

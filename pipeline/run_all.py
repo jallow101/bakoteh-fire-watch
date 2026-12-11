@@ -9,7 +9,7 @@
 import argparse
 import sys
 
-from . import export_dashboard, fetch_fires, fetch_weather, make_sample_data, plume, population, risk_model, smoke_days
+from . import export_dashboard, fetch_fires, fetch_weather, make_sample_data, meteosat, plume, population, risk_model, smoke_days
 
 
 def _run(mod, *argv):
@@ -38,6 +38,10 @@ def main():
     else:
         _run(fetch_weather, *(["--history"] if a.history else []))
         _run(fetch_fires, *(["--history"] if a.history else []))
+        try:
+            _run(meteosat, *(["--history"] if a.history else []))
+        except Exception as e:                  # an extra: never let it stop the daily run
+            print("Meteosat step failed:", type(e).__name__, e)
     if a.scars:
         from . import burn_scars
         _run(burn_scars)

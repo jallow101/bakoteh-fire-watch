@@ -28,6 +28,14 @@ window.Site = (() => {
 
   // redraw(width) now and whenever the element changes width
   const fit = (el, draw) => { let w = 0; new ResizeObserver(() => { const c = el.clientWidth; if (c && c !== w) { w = c; draw(c); } }).observe(el); };
+  // what Meteosat saw on one day, as a sentence ("" if nothing)
+  const hm = t => t.slice(11, 16);
+  function meteosat(day) {
+    const p = (((window.BAKOTEH || {}).meteosat || {}).events || []).flatMap(e => e.points).filter(x => x[0].startsWith(day)); if (!p.length) return "";
+    const top = p.reduce((a, b) => b[1] > a[1] ? b : a), k = top[1] >= 100 ? 10 : 1;
+    return `Meteosat saw fire ${p.length > 1 ? `between ${hm(p[0][0])} and ${hm(p[p.length - 1][0])}` : "at " + hm(p[0][0])} GMT, strongest at ${hm(top[0])} (about ${Math.round(top[1] / k) * k} MW in total). <a href="history.html#bigfires">See it every 10 minutes</a>`;
+  }
+
   // ---- the dumpsite fence: [[lat, lon], ...]
   const xy = (la0, lo0) => ([la, lo]) => [(lo - lo0) * 111320 * Math.cos(la0 * Math.PI / 180), (la - la0) * 110640];
   function shape(f) {            // centre of area, hectares, metres around
@@ -44,5 +52,5 @@ window.Site = (() => {
   // settings being tried out in this browser (written by settings.html)
   const KEY = "bakoteh-settings";
   const draft = v => { try { if (v === undefined) return JSON.parse(localStorage.getItem(KEY)); v ? localStorage.setItem(KEY, JSON.stringify(v)) : localStorage.removeItem(KEY); return true; } catch (e) { return null; } };
-  return {esc, date, n, people, times, sats, images, fit, shape, fenceDist, draft};
+  return {esc, date, n, people, times, sats, images, fig, fit, hm, meteosat, shape, fenceDist, draft};
 })();

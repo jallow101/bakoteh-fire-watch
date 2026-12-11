@@ -35,10 +35,10 @@
   <p class="small mute" style="margin-top:20px">* Modelled, not measured: residents in air above 35 µg/m³ of PM2.5 if a surface fire had burned all day in that day's real wind, using the 2026 population for every year. <a href="methods.html#people">How this is worked out</a></p>
 </main>
 <footer class="foot"><div>
-  <p>Fire detections: NASA FIRMS. Images: Copernicus Sentinel-2 and NASA GIBS. Weather: Open-Meteo. Population: WorldPop. <a href="methods.html#sources">Sources and licences</a></p>
+  <p>Fire detections: NASA FIRMS. Images: Copernicus Sentinel-2, NASA GIBS and EUMETSAT. Weather: Open-Meteo. Population: WorldPop. <a href="methods.html#sources">Sources and licences</a></p>
   <p id="gen"></p>
 </div></footer>
-<script src="site.js?v=4"></script>
+<script src="site.js?v=5"></script>
 <script src="data.js"></script>
 <script>document.getElementById("gen").textContent = (window.BAKOTEH || {}).generated ? "Data updated " + BAKOTEH.generated : "";</script>
 <script>
@@ -62,8 +62,8 @@ function render() {
     ${images(e)}
     <dl class="kv">${[["People in unhealthy smoke, worst hour*", s.people_peak == null ? "–" : people(s.people_peak) + (s.people_peak ? " at " + hour(s.people_peak_hour) : "")],
       ["Most affected neighbourhood*", w ? `${w.name}, ${w.hours} h` : "none of those listed"],
-      ["Seen by satellite (GMT)", times(e.times)], ["Satellites", sats(e.satellites)], ["Peak fire power", e.max_frp + " MW"], ["Detections", e.detections],
-      ["Burn ratio change", e.dnbr ?? "–"], ["Burning pixels in Sentinel-2", e.hot_px ?? "–"]].map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl></article>`; }).join("") || "<p>No days match.</p>";
+      ["Seen by satellite (GMT)", times(e.times)], ["Satellites", sats(e.satellites)], ["Strongest fire pixel", e.max_frp + " MW"], ["Detections", e.detections],
+      ["Burn ratio change", e.dnbr ?? "–"], ["Burning pixels in Sentinel-2", e.hot_px ?? "–"]].map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>${Site.meteosat(e.date) ? `<p class="small" style="margin:12px 0 0">${Site.meteosat(e.date)}</p>` : ""}</article>`; }).join("") || "<p>No days match.</p>";
   $("more").hidden = list.length <= shown;
 }
 for (const id of ["fy", "ft", "fo"]) $(id).addEventListener("change", () => { shown = 20; render(); });

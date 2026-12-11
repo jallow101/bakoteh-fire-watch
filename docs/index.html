@@ -104,7 +104,7 @@ html,body{height:100%}body{display:flex;flex-direction:column}
 </main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="plume.js?v=3"></script>
-<script src="site.js?v=4"></script>
+<script src="site.js?v=5"></script>
 <script src="data.js"></script>
 <script src="population.js"></script>
 <script>
@@ -405,7 +405,7 @@ function evShow(date) {
   evSel = date; evRender();
   const s = (D.smoke_days || []).find(x => x.date === date) || {};
   $("evdetail").innerHTML = `<h3 style="margin-top:16px">${Site.date(date)}</h3>${Site.images(e)}
-    <p class="small">Seen at ${esc(Site.times(e.times))} GMT by ${esc(Site.sats(e.satellites))}. Peak fire power ${esc(e.max_frp)} MW.${s.people_peak != null ? ` A surface fire that day would have put up to ${Site.people(s.people_peak)} people in unhealthy smoke at one time.` : ""}</p>
+    <p class="small">Seen at ${esc(Site.times(e.times))} GMT by ${esc(Site.sats(e.satellites))}. Strongest fire pixel ${esc(e.max_frp)} MW.${s.people_peak != null ? ` A surface fire that day would have put up to ${Site.people(s.people_peak)} people in unhealthy smoke at one time.` : ""}${Site.meteosat(date) ? "<br>" + Site.meteosat(date) : ""}</p>
     <div class="tog">${e.after_bounds ? '<button data-im="after_true">Photo on map</button><button data-im="after_swir">SWIR on map</button>' : ""}<button data-im="">Close fire day</button></div>`;
   evLayer.clearLayers();
   (D.site_points || []).filter(p => p[2] === date).forEach(p =>

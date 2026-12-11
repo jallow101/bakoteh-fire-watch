@@ -38,10 +38,10 @@ fieldset{border:0;padding:0;margin:0;display:flex;gap:6px;flex-wrap:wrap}legend{
   <button id="more" hidden>Show more days</button>
 </main>
 <footer class="foot"><div>
-  <p>Fire detections: NASA FIRMS. Images: Copernicus Sentinel-2 and NASA GIBS. Weather: Open-Meteo. Population: WorldPop. <a href="methods.html#sources">Sources and licences</a></p>
+  <p>Fire detections: NASA FIRMS. Images: Copernicus Sentinel-2, NASA GIBS and EUMETSAT. Weather: Open-Meteo. Population: WorldPop. <a href="methods.html#sources">Sources and licences</a></p>
   <p id="gen"></p>
 </div></footer>
-<script src="site.js?v=4"></script>
+<script src="site.js?v=5"></script>
 <script src="data.js"></script>
 <script>document.getElementById("gen").textContent = (window.BAKOTEH || {}).generated ? "Data updated " + BAKOTEH.generated : "";</script>
 <script>
@@ -74,6 +74,7 @@ function card(d) {
   const e = ev[d] || {}, s = smoke[d] || {}, k = known[d], r = review(d), w = s.downwind || [], facts = [];
   if (detected(d)) facts.push(`Seen on ${esc(s.passes ?? "?")} satellite pass${s.passes === 1 ? "" : "es"} at ${esc(Site.times(e.times))} GMT. Peak fire power ${esc(s.max_frp ?? e.max_frp)} MW.`);
   if (e.evidence) facts.push(esc(e.evidence) + ".");
+  if (Site.meteosat(d)) facts.push(Site.meteosat(d));
   facts.push(w.length ? "If smoke was heavy, the wind would have taken it to: " + w.slice(0, 3).map(p => `${esc(p.name)} (${p.hours} h)`).join(", ") + "." : "The wind would have kept smoke off the listed neighbourhoods most of the day.");
   if (s.people_peak) facts.push(`Up to ${Site.people(s.people_peak)} people could have been in unhealthy smoke at one time (modelled).`);
   if (k) facts.push(`Reported by ${k.url ? `<a href="${esc(k.url)}" target="_blank" rel="noopener">${esc(k.source)}</a>` : esc(k.source)}: ${esc(k.note)}${k.date_basis === "inferred" ? " (date worked out, please check)" : ""}`);

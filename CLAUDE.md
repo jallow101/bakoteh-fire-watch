@@ -10,6 +10,8 @@ dashboard in `docs/` (served by GitHub Pages).
   - `config.py` reads `data/site.json` (fence, neighbourhoods, match distance, thresholds, smoke
     assumptions); centre and area come from the fence. `fence.py` distance to the fence and pixel mask
   - `fetch_fires.py` FIRMS (needs env FIRMS_MAP_KEY), `fetch_weather.py` Open-Meteo
+  - `meteosat.py` EUMETSAT View WFS/WMS (no key): 10-minute fire alerts since 2026-07-23, shown on
+    history.html; not counted in the fire days. Ask one day at a time, longer requests time out
   - `features.py` + `risk_model.py` daily table and calibrated HistGradientBoosting, time-split test
   - `plume.py` smoke model. MUST stay identical in maths to `docs/plume.js`
   - `evidence.py` per-fire-day Sentinel-2 (Planetary Computer STAC) + NASA GIBS daily and night images, grades A-D
@@ -48,4 +50,4 @@ Things that are easy to get wrong:
 ## Next steps
 1. Correct neighbourhood coordinates on `docs/settings.html` -> save `data/site.json`
 2. Collect answers from `docs/review.html` (data/validation.csv) and tune the heavy-smoke rule
-3. Ideas: Meteosat SEVIRI hourly fire, Landsat thermal, PM2.5 sensor, SMS alerts
+3. Ideas: near-real-time Meteosat alarm, Landsat thermal, PM2.5 sensor, SMS alerts

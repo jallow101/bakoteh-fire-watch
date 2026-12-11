@@ -18,6 +18,7 @@ Sentinel-2 (NBR burn scars) ────────┘                         
 | Part | File | Output |
 |---|---|---|
 | Fire detections | `pipeline/fetch_fires.py` | `data/fires.csv`, each tagged `at_site` (inside the fence or within 400 m of it) |
+| Big fires every 10 minutes (Meteosat-12, no key) | `pipeline/meteosat.py` | `data/meteosat_frp.csv`, `docs/evidence/meteosat/` |
 | Weather history + 7-day forecast | `pipeline/fetch_weather.py` | `data/weather_hourly.csv`, `data/forecast_hourly.csv` |
 | Features (dryness, RH, heat, wind, Harmattan, fire memory) | `pipeline/features.py` | one row per day |
 | Burn-risk model (gradient boosting, calibrated, time-split test) | `pipeline/risk_model.py` | `data/risk_forecast.csv`, `data/risk_metrics.json` |

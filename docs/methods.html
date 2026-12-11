@@ -30,6 +30,7 @@
     <h3>Fire days</h3><p>A fire day is any day on which a VIIRS (375 m) or MODIS (1 km) detection from NASA FIRMS falls inside the dumpsite fence or within <span id="rad"></span> m of it. A detection is a square 375 m to 1 km wide, recorded at its middle point, so a fire inside the dump is often recorded a few hundred metres outside it. That is why dots on the map can sit beyond the fence. The fence was traced on satellite imagery and encloses <span id="ha"></span> hectares. It can be changed on the <a href="settings.html">Settings</a> page.</p>
     <h3>Flames and burn scars</h3><p>Sentinel-2 images (10 to 20 m) are taken from the last clear pass up to 25 days before and the first clear pass up to 6 days after. Burning pixels are those where reflectance in shortwave-infrared band 12 is above <span id="hb"></span> and more than <span id="hr"></span> times band 11. That rule was set on 155 images from December 2024 to December 2026. A new scar is a fall of <span id="db"></span> or more in the average normalised burn ratio of the site. “Where it burns” on the live map shows every 20 m square inside the fence where this rule found flames.</p>
     <h3 id="night">Night heat images</h3><p>Sentinel-2 only passes at about 11:30 in the morning, so it has no night pictures. For fires detected at night this site uses the VIIRS thermal band (11.5 µm, 375 m), which measures how warm the ground is. Colours show the difference from land 1 to 3 km away. Nights with cloud nearby are left out, and so are the few fires seen only by MODIS. Small fires warm a whole 375 m square very little and often do not stand out, even though the fire detection itself, which uses a more sensitive band, is sound.</p>
+    <h3 id="meteosat">Big fires, every 10 minutes</h3><p>The Meteosat-12 weather satellite stays above the same point on Earth and scans The Gambia every 10 minutes. EUMETSAT turns this into fire alerts with a fire power in megawatts for each 1 km pixel. This site keeps alerts within 1.5 km of the fence with a confidence of 30 or more and adds up the pixels for each scan; a strong fire lights up several. It misses small fires: in November 2026 it reported nothing under about 4 MW at night or 8 MW by day. The open record starts on 23 July 2026, so these alerts are shown beside the fire days but are not counted in them.</p>
     <h3 id="smoke">Smoke</h3><p>A Gaussian plume: steady wind for each hour from Open-Meteo, atmospheric stability from wind, sunshine and cloud, and fine particles (PM2.5) from an assumed burn rate of <span id="br"></span> kg of waste an hour at <span id="ef"></span> g of PM2.5 per kg.</p>
     <h3 id="people">People in unhealthy smoke</h3><p>For each hour the plume is worked out at the centre of every 100 m cell of the WorldPop <span id="py"></span> population map within 10 km. Residents of cells above 35 µg/m³ are added up. For past fire days the same is done with that day's real wind, assuming a surface fire that burned all day. The 2026 population is used for every year, so days can be compared with each other, but early years overstate the number living there at the time.</p>
     <h3>Heavy smoke days</h3><p id="hv"></p>
@@ -48,6 +49,7 @@
       <tr><td>Fire detections</td><td><a href="https://firms.modaps.eosdis.nasa.gov/">NASA FIRMS</a>, VIIRS and MODIS active fire products</td></tr>
       <tr><td>Detailed images</td><td><a href="https://planetarycomputer.microsoft.com/dataset/sentinel-2-l2a">Copernicus Sentinel-2 L2A</a>, via Microsoft Planetary Computer. Contains modified Copernicus Sentinel data</td></tr>
       <tr><td>Daily wide images and night heat</td><td><a href="https://www.earthdata.nasa.gov/gibs">NASA GIBS</a></td></tr>
+      <tr><td>10-minute fire alerts and heat pictures</td><td><a href="https://view.eumetsat.int/">EUMETSAT View</a>, Meteosat-12 Flexible Combined Imager. Contains modified EUMETSAT Meteosat data</td></tr>
       <tr><td>Weather</td><td><a href="https://open-meteo.com/">Open-Meteo</a>, CC BY 4.0</td></tr>
       <tr><td>Population</td><td><a href="https://hub.worldpop.org/">WorldPop</a>, Global 2015 to 2030 release R2025A, 100 m, CC BY 4.0</td></tr>
       <tr><td>Map imagery</td><td>Esri, Maxar, Earthstar Geographics</td></tr></tbody></table></div>
@@ -55,10 +57,10 @@
     <p style="margin-top:14px">The code is open: <a href="https://github.com/jallow101/bakoteh-fire-watch">github.com/jallow101/bakoteh-fire-watch</a></p></section>
 </main>
 <footer class="foot"><div>
-  <p>Fire detections: NASA FIRMS. Images: Copernicus Sentinel-2 and NASA GIBS. Weather: Open-Meteo. Population: WorldPop. <a href="methods.html#sources">Sources and licences</a></p>
+  <p>Fire detections: NASA FIRMS. Images: Copernicus Sentinel-2, NASA GIBS and EUMETSAT. Weather: Open-Meteo. Population: WorldPop. <a href="methods.html#sources">Sources and licences</a></p>
   <p id="gen"></p>
 </div></footer>
-<script src="site.js?v=4"></script>
+<script src="site.js?v=5"></script>
 <script src="data.js"></script>
 <script>document.getElementById("gen").textContent = (window.BAKOTEH || {}).generated ? "Data updated " + BAKOTEH.generated : "";</script>
 <script>
