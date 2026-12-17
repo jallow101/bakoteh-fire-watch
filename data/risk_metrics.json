@@ -1,13 +1,13 @@
 {
-  "days": 4367,
+  "days": 4368,
   "fire_days": 60,
   "base_rate": 0.0137,
   "kind": "model",
-  "test_period": "2026-01-01 to 2026-12-15",
+  "test_period": "2026-01-01 to 2026-12-16",
   "test_fire_days": 6,
   "roc_auc": 0.691,
   "pr_auc": 0.06,
-  "brier": 0.0168,
-  "heuristic_roc_auc": 0.503,
-  "test_base_rate": 0.0172
+  "brier": 0.0167,
+  "heuristic_roc_auc": 0.502,
+  "test_base_rate": 0.0171
 }
